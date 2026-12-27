@@ -10,16 +10,16 @@ differs.
         |  Asterism: <node>/arm/body, the topic <node>/arm/state
    +----+-----------------------+
    |                            |
- twin.rb (node twin)          real.rb (node desk), on a PC
+ twin.rb (node twin)          real.rb (node desk)
  MuJoCo through Fiddle          |  TCP: the arm's own serial frames
-                              bridge.py, on the arm's computer
+                              bridge.rb, on the arm's computer
                                 |  serial
                               the arm
 ```
 
-This directory is an example, not part of the gem. **It has not been run on a
-real arm yet**: the real side was checked against `fake_arm.rb`, which does
-what the maker's library says an arm does. Read
+This directory is an example, not part of the gem. The real side was run on
+one arm ([what was seen](#what-was-seen-on-a-real-arm)); `script.rb` was not,
+its postures are for the simulated arm. Read
 [Before the real arm](#before-the-real-arm).
 
 | File | |
@@ -29,14 +29,14 @@ what the maker's library says an arm does. Read
 | `lib/arm_node.rb` | puts a body on the network; stops the arm when the router goes away |
 | `twin.rb` | the simulated arm |
 | `real.rb`, `lib/mycobot.rb` | the real arm; its serial frames |
-| `bridge.py` | the arm's serial port over TCP (Python 3.6, pyserial), for the arm's computer |
+| `bridge.rb` | the arm's serial port over TCP (one file, Ruby 3.0, no gem), for the arm's computer |
 | `fake_arm.rb` | a stand-in for the real arm, over TCP or as a serial port |
 | `script.rb` | carries a small box from one mark to another, with either arm |
 | `view.rb`, `view.py` | shows either arm in MuJoCo's viewer, or writes a PNG |
 | `model/` | the desk, the box and the arm (MJCF) |
 | `MODEL_PIN`, `fetch.rb` | the maker's meshes: the commits and the sums, the download into `vendor/` (gitignored) |
 | `lib/collada.rb` | the gripper's meshes from COLLADA to STL, which MuJoCo reads (used by `fetch.rb`) |
-| `test/` | `rake test:arm`: frames, jobs and checks, kinematics, the conversion |
+| `test/` | `rake test:arm`: frames, the bridge, jobs and checks, kinematics, the conversion |
 
 ## The twin
 
@@ -131,24 +131,21 @@ made for this example:
 
 ## The real arm
 
-`real.rb` runs on a PC with CRuby 3.4 and talks to the arm's serial line
-through `bridge.py`, because the arm's computer has too old a system for
-CRuby 3.4 and zenoh-c. On the arm's computer (copy the one file there):
+`real.rb` is a CRuby 3.4 program like any other on the network. It talks to
+the arm through `bridge.rb`, a small process of its own that tells the arm to
+stop when `real.rb` crashes or freezes. Both on the arm's computer:
 
 ```
-python3 bridge.py --listen 192.0.2.10 --serial /dev/ttyTHS1 --baud 1000000
+ruby examples/arm/bridge.rb --listen 127.0.0.1 --serial /dev/ttyUSB0
+ruby examples/arm/real.rb --router tcp/127.0.0.1:7447 --bridge 127.0.0.1:9000
 ```
 
-and on the PC:
-
-```
-ruby examples/arm/real.rb --router tcp/127.0.0.1:7447 --bridge 192.0.2.10:9000
-ruby examples/arm/script.rb --router tcp/127.0.0.1:7447 --arm desk --speed 10
-```
+When that computer cannot run CRuby 3.4 and zenoh-c, copy `bridge.rb` there
+alone and run `real.rb` on a PC, with `--bridge 192.0.2.10:9000`.
 
 - `--listen` has no default. **The bridge has no password: whoever reaches
-  the port can move the arm.** Use an address only your PC reaches, or
-  `127.0.0.1` with an SSH tunnel.
+  the port can move the arm.** Use `127.0.0.1` (from a PC: with an
+  SSH tunnel), or an address only your PC reaches.
 - The maker's examples use `/dev/ttyTHS1` at 1000000 baud. An arm on USB (a
   CH340) answered on `/dev/ttyUSB0` at 1000000; try `--baud 115200` if nothing
   answers.
@@ -161,9 +158,9 @@ What stops the arm:
 |---|---|
 | `stop` | `real.rb` |
 | the router goes away | `real.rb`, when Zenoh notices: at once when the connection closes, up to its lease (10 s by default) when the cable is pulled |
-| `real.rb` ends or crashes, the line to the bridge breaks | `bridge.py` |
-| `real.rb` or the PC freezes | `bridge.py`, after 1 s of silence (`--idle`) |
-| `bridge.py` is ended (Ctrl-C, SIGTERM) | itself. **Not when it is killed by SIGKILL or its computer dies**: the arm then finishes the move it was given |
+| `real.rb` ends or crashes, the line to the bridge breaks | `bridge.rb` |
+| `real.rb` or its computer freezes | `bridge.rb`, after 1 s of silence (`--idle`) |
+| `bridge.rb` is ended (Ctrl-C, SIGTERM) | itself. **Not when it is killed by SIGKILL or its computer dies**: the arm then finishes the move it was given |
 
 After a connection comes back nothing goes on by itself: the job is over and
 the next move needs a call. With `--serial` (no bridge) nobody is left to
@@ -216,11 +213,11 @@ One arm on USB, at 1000000 baud, joint by joint:
 ### Without an arm
 
 ```
-ruby examples/arm/fake_arm.rb --listen 127.0.0.1:9000                 # in place of bridge.py and the arm
+ruby examples/arm/fake_arm.rb --listen 127.0.0.1:9000                 # in place of bridge.rb and the arm
 ruby examples/arm/real.rb --router tcp/127.0.0.1:7447 --bridge 127.0.0.1:9000
 
 ruby examples/arm/fake_arm.rb --pty                                   # in place of the arm: prints /dev/pts/N
-python3 examples/arm/bridge.py --listen 127.0.0.1 --serial /dev/pts/N
+ruby examples/arm/bridge.rb --listen 127.0.0.1 --serial /dev/pts/N
 ```
 
 ## Where the commands come from

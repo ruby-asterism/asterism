@@ -93,7 +93,7 @@ module MyCobot
     end
   end
 
-  # The arm over a line: TCP to bridge.py, or a serial port of this machine.
+  # The arm over a line: TCP to bridge.rb, or a serial port of this machine.
   # Asks for the angles, the gripper, the error and the power one after the
   # other, one question at a time. Nothing that moves the arm or its servos
   # is sent unless a call asks for it. When the line is lost it is opened

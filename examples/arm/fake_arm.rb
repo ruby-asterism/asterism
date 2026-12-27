@@ -1,8 +1,8 @@
-# A stand-in for the real arm, to try real.rb and bridge.py without one: it
+# A stand-in for the real arm, to try real.rb and bridge.rb without one: it
 # answers the serial commands real.rb uses and moves its angles over time.
 #
-#   ruby examples/arm/fake_arm.rb --listen 127.0.0.1:9000    # as bridge.py with an arm behind it
-#   ruby examples/arm/fake_arm.rb --pty                      # a serial port for bridge.py --serial;
+#   ruby examples/arm/fake_arm.rb --listen 127.0.0.1:9000    # as bridge.rb with an arm behind it
+#   ruby examples/arm/fake_arm.rb --pty                      # a serial port for bridge.rb --serial;
 #                                                            # prints its name
 #   --noise   cuts the answers into pieces and puts stray bytes between them
 #

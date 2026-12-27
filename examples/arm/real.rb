@@ -1,6 +1,7 @@
 # The real myCobot 280 as the Asterism object "<node>/arm/body", the same
-# calls as the twin's (lib/arm_body.rb). Runs on a PC; the arm's own computer
-# runs bridge.py, which passes the serial line on over TCP.
+# calls as the twin's (lib/arm_body.rb). bridge.rb, a process of its own on the
+# arm's computer, passes the serial line on over TCP; this program runs there
+# too, or on a PC.
 #
 #   ruby examples/arm/real.rb --router tcp/127.0.0.1:7447 --bridge 192.0.2.10:9000 [--node desk]
 #   ruby examples/arm/real.rb --router tcp/127.0.0.1:7447 --serial /dev/ttyTHS1 --baud 1000000
@@ -17,7 +18,7 @@ opt = { router: "tcp/127.0.0.1:7447", node: "desk", address: nil, baud: 1_000_00
 OptionParser.new do |o|
   o.on("--router LOC") { |v| opt[:router] = v }
   o.on("--node ID", "Asterism node ID (default desk)") { |v| opt[:node] = v }
-  o.on("--bridge HOST:PORT", "bridge.py on the arm's computer") do |v|
+  o.on("--bridge HOST:PORT", "bridge.rb on the arm's computer") do |v|
     host, _, port = v.rpartition(":")
     abort "--bridge takes HOST:PORT" if host.empty? || port !~ /\A\d+\z/
     opt[:address] = [host, port.to_i]
