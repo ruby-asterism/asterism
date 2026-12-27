@@ -7,12 +7,13 @@
 #   s = hand.step(angles, [0.05, 0, 0], 0.02) # metres per second, seconds
 #   s.angles; s.velocity; s.limit             # degrees; what it can do of it; what holds it back, or nil
 #
+# With ahead: (lib/ahead.rb) it also keeps the arm from itself and from things.
+#
 # A step is only ever made slower, never bent: near the end of a joint's
 # range, near the desk and where the arm is nearly stretched out (the joints
 # would have to race for a slow hand) it slows down to nothing. The way back
 # from there is free.
-require_relative "arm_body"
-require_relative "../../mujoco/lib/mujoco"
+require_relative "scene"
 
 module Arm
   class Hand
@@ -32,13 +33,11 @@ module Arm
     DAMPING = 0.003       # m: keeps the solution finite where there is none
     DEG = 180.0 / Math::PI
 
-    def initialize(mount: "parallel", scene: File.expand_path("../model/scene.xml", __dir__))
-      @model = MuJoCo::Model.load_xml(MuJoCo::Lib.open, scene)
-      body = @model.id(:body, "gripper")
-      pos, quat = Kinematics.mount(mount)
-      pos.each_with_index { |v, i| @model.write(:body_pos, 3 * body + i, v) }
-      quat.each_with_index { |v, i| @model.write(:body_quat, 4 * body + i, v) }
-      @data = MuJoCo::Data.new(@model)
+    def initialize(mount: "parallel", ahead: nil)
+      @ahead = ahead
+      @scene = Scene.new([], mount: mount)
+      @model = @scene.model
+      @data = @scene.data
       joints = Body::JOINTS.map { |name, _, _| @model.id(:joint, name) }
       @q = joints.map { |j| @model.read(:jnt_qposadr, j)[0] }
       @dof = joints.map { |j| @model.read(:jnt_dofadr, j)[0] }
@@ -65,7 +64,8 @@ module Arm
       Math.sqrt(twist.sum { |x| x * x }) * DEG
     end
 
-    def step(angles, velocity, dt)
+    # touch: the names of the things that the fingers may touch.
+    def step(angles, velocity, dt, touch: [])
       speed = length(velocity)
       still = [0.0, 0.0, 0.0]
       return Step.new(angles, still, nil) if speed.zero?
@@ -92,6 +92,7 @@ module Arm
       height = @kin.lowest(angles)
       down = (height - @kin.lowest(moved(angles, go, dt))) / dt
       slower.([height - FLOOR, 0.0].max / BRAKE / down, "the desk is under the arm") if down > LEVEL
+      slower.(*@ahead.share(angles, go.map { |r| r * share }, touch: touch).then { |s, why| [s * share, why] }) if @ahead
 
       return Step.new(angles, still, limit) if limit && share * speed < 0.002
 
@@ -100,16 +101,13 @@ module Arm
       done = velocity.map { |v| v * share }
       go, = solve(moved(angles, go, share * dt / 2), done)
       to = moved(angles, go.zip(back).map { |g, b| g + b }, dt)
-      why = refused(to, height)
+      why = refused(to, height) || @ahead&.refused(angles, to, touch: touch)
       return Step.new(angles, still, why) if why
 
       Step.new(to, done, limit)
     end
 
-    def close
-      @data.close
-      @model.close
-    end
+    def close = @scene.close
 
     private
 

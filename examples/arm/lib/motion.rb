@@ -5,6 +5,7 @@
 #
 # Not thread safe: everything runs on the main loop.
 require_relative "hand"
+require_relative "ahead"
 
 module Arm
   # Somebody else is steering.
@@ -13,8 +14,11 @@ module Arm
   class Motion
     METHODS = {
       jog: { args: %w[velocity], doc: "Moves the hand at velocity: [forward, left, up] in m/s, seen from the arm's base. Call it " \
-                                      "again and again (30 times a second); it stops 0.3 s after the last call. Returns the state." },
-      state: { args: [], doc: "What it does and why it does not: status, why, by, velocity, tool." },
+                                      "again and again (30 times a second); it stops 0.3 s after the last call. touch: names of " \
+                                      "things that the fingers may touch. Returns the state." },
+      state: { args: [], doc: "What it does and why it does not: status, why, by, velocity, tool, held." },
+      scene: { args: [], doc: "The things it knows of, which the arm keeps away from: name, shape, size, pos, quat." },
+      set_scene: { args: %w[things], doc: "Tells it what is on the desk (a list as scene returns), when the arm does not tell." },
       info: { args: [], doc: "The arm it moves, the highest speed, a posture to begin from." }
     }.freeze
     PERIOD = 0.02         # s between two targets
@@ -26,10 +30,14 @@ module Arm
     # Bent, the fingers down, 100 mm over the desk: every direction is free.
     READY = [17.97, -15.19, -82.25, 7.44, 0.0, 17.97].freeze
 
-    # arm: angles, follow(angles, job) -> futures; name: what info tells.
-    def initialize(arm, hand, name:, log: ->(_) {})
+    # arm: angles, follow(angles, job) -> futures; ahead: the same as the
+    # hand's; name: what info tells.
+    def initialize(arm, hand, ahead, name:, log: ->(_) {})
       @arm = arm
       @hand = hand
+      @ahead = ahead
+      @touch = []
+      @told = false
       @name = name
       @log = log
       @by = nil
@@ -49,8 +57,9 @@ module Arm
     # After a stop (or an arm that refuses) the hand rests until a jog of
     # zero came or nobody jogged for PAUSE: a stick still held does not start
     # it again.
-    def jog(velocity, from:)
+    def jog(velocity, from:, touch: [])
       velocity = check(velocity)
+      touch = @ahead.check_touch(touch)
       raise Busy, "#{@by} is steering the arm" if @by && @by != from
       return state if @by.nil? && velocity == ZERO
 
@@ -61,6 +70,7 @@ module Arm
       end
       @fresh = true
       @wish = velocity
+      @touch = touch
       @why = nil if velocity == ZERO
       begin_session if @angles.nil? && @asked.nil? && @why.nil? && velocity != ZERO
       state
@@ -74,7 +84,17 @@ module Arm
                else "idle"
                end
       { "status" => status, "why" => @why || @blocked || @limit, "by" => @by,
-        "velocity" => @velocity.map { |v| v.round(4) }, "tool" => @seen && @hand.at(@seen).map { |x| x.round(4) } }
+        "velocity" => @velocity.map { |v| v.round(4) }, "tool" => @seen && @hand.at(@seen).map { |x| x.round(4) },
+        "held" => @ahead.held }
+    end
+
+    def scene(**) = @ahead.things
+
+    def set_scene(things, **)
+      raise Error, "the arm tells itself what is on its desk" if @told
+
+      @ahead.see(things, @seen, nil)
+      true
     end
 
     def info(**)
@@ -83,9 +103,17 @@ module Arm
 
     # ------------------------------------------------------------ the owner's side
 
-    # The arm's angles as its state topic tells them (for state's tool).
-    def seen(angles)
+    # The arm's angles and gripper as its state topic tells them.
+    def seen(angles, gripper = nil)
       @seen = angles
+      @ahead.see(nil, angles, gripper)
+    end
+
+    # The things as the arm's world topic tells them; an arm without it is
+    # told of them by set_scene.
+    def saw(things)
+      @told = true
+      @ahead.see(things, @seen, nil)
     end
 
     # Call it often; now: monotonic seconds.
@@ -167,7 +195,7 @@ module Arm
       return if (@job.nil? && @sent.any?) || @sent.size >= ON_THE_WAY
       return let_go if @by.nil? && @velocity == ZERO
 
-      s = @hand.step(@angles, towards(@wish), PERIOD)
+      s = @hand.step(@angles, towards(@wish), PERIOD, touch: @touch)
       @angles = s.angles
       @velocity = s.velocity
       @limit = s.limit

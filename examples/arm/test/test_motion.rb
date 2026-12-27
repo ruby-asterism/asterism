@@ -29,15 +29,27 @@ class TestMotion < Minitest::Test
   # The first three joints are the place, in metres.
   class FakeHand
     attr_accessor :wall
+    attr_reader :touch
 
     def hold(_) = nil
     def at(angles) = angles.first(3)
 
-    def step(angles, velocity, dt)
+    def step(angles, velocity, dt, touch: [])
+      @touch = touch
       return Arm::Hand::Step.new(angles, [0.0] * 3, "a wall") if @wall && velocity != [0.0] * 3
 
       Arm::Hand::Step.new(angles.zip(velocity + [0.0] * 3).map { |a, v| a + v * dt }, velocity, nil)
     end
+  end
+
+  # Knows of a cup.
+  class FakeAhead
+    attr_reader :seen
+
+    def see(*what) = @seen = what
+    def held = []
+    def things = [{ "name" => "cup" }]
+    def check_touch(names) = (names - ["cup"]).empty? ? names : raise(Arm::BadRequest, "no")
   end
 
   LEFT = [0.0, 0.1, 0.0].freeze
@@ -45,7 +57,7 @@ class TestMotion < Minitest::Test
   def setup
     @arm = FakeArm.new
     @hand = FakeHand.new
-    @m = Arm::Motion.new(@arm, @hand, name: "test")
+    @m = Arm::Motion.new(@arm, @hand, @ahead = FakeAhead.new, name: "test")
     @now = 10.0
   end
 
@@ -134,6 +146,23 @@ class TestMotion < Minitest::Test
     go(0.5, LEFT)
     assert_equal Arm::Motion::ON_THE_WAY, @arm.targets.size - n
     assert_equal ["stopped", "the arm does not answer"], status
+  end
+
+  def test_touch_goes_to_the_hand
+    go(0.05, LEFT)
+    assert_equal [], @hand.touch
+    @m.jog(LEFT, from: "pad", touch: ["cup"])
+    go(0.05)
+    assert_equal ["cup"], @hand.touch
+    assert_raises(Arm::BadRequest) { @m.jog(LEFT, from: "pad", touch: ["mug"]) }
+  end
+
+  def test_who_tells_of_the_things
+    @m.seen([0.0] * 6, 40.0)
+    assert_equal [nil, [0.0] * 6, 40.0], @ahead.seen
+    assert @m.set_scene([], from: "pad")
+    @m.saw([])
+    assert_raises(Arm::Error) { @m.set_scene([], from: "pad") }
   end
 
   def test_blocked_and_on_again
