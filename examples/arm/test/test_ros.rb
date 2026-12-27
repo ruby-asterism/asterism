@@ -38,6 +38,22 @@ class TestRos < Minitest::Test
     assert_equal %w[desk hand trail box], names.(m)
     assert_equal({ x: 0.1, y: 0.2, z: 0.3, w: 0.5 }, m[:markers].last[:pose][:orientation])
     assert_equal 2, m[:markers][2][:points].size
+    assert_equal %w[desk hand planned], names.(ArmInROS.markers([], hand, [hand], [hand, [0, 0, 0]]))
+  end
+
+  # MoveIt leaves out the same pairs as MuJoCo's side.
+  def test_the_pairs_that_are_never_looked_at
+    srdf = REXML::Document.new(File.read(File.expand_path("../ros2/arm.srdf", __dir__))).root
+    out = srdf.get_elements("disable_collisions").map { |e| %w[link1 link2].map { |k| e.attributes[k] }.sort }
+    want = Arm::Scene::TOGETHER.reject { |pair| pair.include?("desk") }.flat_map do |a, b|
+      (MoveIt::LINKS[a].product(MoveIt::LINKS[b]) - MoveIt::LINKS[a].map { |x| [x, x] }).map(&:sort)
+    end
+    assert_equal want.uniq.sort, out.sort
+  end
+
+  def test_the_shapes_have_their_links
+    links = File.read(LAUNCH)[/^LINKS = \{(.*?)\}/m, 1].scan(/"(\w+)": "(\w+)"/).to_h
+    assert_equal Arm::Scene::BODIES.except("world").to_h { |body, part| [links[body], part] }, MoveIt::PARTS
   end
 
   def test_the_urdf_is_the_same_arm
@@ -49,12 +65,12 @@ class TestRos < Minitest::Test
     limit = joints[ArmInROS::GRIPPER].elements["limit"]
     assert_equal [ArmInROS::CLOSED, ArmInROS::OPEN], %w[lower upper].map { |k| limit.attributes[k].to_f }
 
-    tool = File.read(LAUNCH)[/^TOOL = "(.*)"/, 1]
-    point = %w[x y z].map { |a| tool[/--#{a} (\S+)/, 1].to_f }
+    tool = File.read(LAUNCH)[/^TOOL = \{(.*)\}/, 1]
+    point = tool[/"xyz": "(.*?)"/, 1].split.map(&:to_f)
     [[0] * 6, [30, -20, -60, 20, 15, 40], [-80, -40, -50, 30, -60, -120], [140, 25, 40, -50, 80, 90],
      [-150, -60, 70, -90, 120, -170]].each do |angles|
       message = ArmInROS.joint_state({ "angles" => angles }, 0)
-      at = place(joints.values, tool[/--frame-id (\S+)/, 1], message[:name].zip(message[:position]).to_h, point)
+      at = place(joints.values, tool[/"parent": "(.*?)"/, 1], message[:name].zip(message[:position]).to_h, point)
       off = Math.sqrt(at.zip(Arm::Kinematics.new.tool(angles)).sum { |a, b| (a - b)**2 })
       assert_operator off, :<, 0.0001, angles.inspect
     end

@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<!-- What MoveIt has to know of the arm beside the URDF (arm.launch.py): the
+     six joints that it plans for, and the parts that are never looked at with
+     each other. Those are the pairs of the table in ../README.md, the same as
+     TOGETHER in ../lib/scene.rb (../test/test_ros.rb compares them). -->
+<robot name="firefighter">
+  <group name="arm">
+    <chain base_link="g_base" tip_link="tool"/>
+  </group>
+  <disable_collisions link1="joint1" link2="joint2" reason="Adjacent"/>
+  <disable_collisions link1="joint2" link2="joint3" reason="Adjacent"/>
+  <disable_collisions link1="joint3" link2="joint4" reason="Adjacent"/>
+  <disable_collisions link1="joint4" link2="joint5" reason="Adjacent"/>
+  <disable_collisions link1="joint5" link2="joint6" reason="Adjacent"/>
+  <disable_collisions link1="joint6" link2="gripper_base" reason="Adjacent"/>
+  <disable_collisions link1="gripper_base" link2="gripper_left1" reason="Adjacent"/>
+  <disable_collisions link1="gripper_base" link2="gripper_left2" reason="Adjacent"/>
+  <disable_collisions link1="gripper_base" link2="gripper_left3" reason="Adjacent"/>
+  <disable_collisions link1="gripper_base" link2="gripper_right1" reason="Adjacent"/>
+  <disable_collisions link1="gripper_base" link2="gripper_right2" reason="Adjacent"/>
+  <disable_collisions link1="gripper_base" link2="gripper_right3" reason="Adjacent"/>
+  <disable_collisions link1="gripper_left1" link2="gripper_left2" reason="Adjacent"/>
+  <disable_collisions link1="gripper_left1" link2="gripper_left3" reason="Adjacent"/>
+  <disable_collisions link1="gripper_left1" link2="gripper_right1" reason="Adjacent"/>
+  <disable_collisions link1="gripper_left1" link2="gripper_right2" reason="Adjacent"/>
+  <disable_collisions link1="gripper_left1" link2="gripper_right3" reason="Adjacent"/>
+  <disable_collisions link1="gripper_left2" link2="gripper_left3" reason="Adjacent"/>
+  <disable_collisions link1="gripper_left2" link2="gripper_right1" reason="Adjacent"/>
+  <disable_collisions link1="gripper_left2" link2="gripper_right2" reason="Adjacent"/>
+  <disable_collisions link1="gripper_left2" link2="gripper_right3" reason="Adjacent"/>
+  <disable_collisions link1="gripper_left3" link2="gripper_right1" reason="Adjacent"/>
+  <disable_collisions link1="gripper_left3" link2="gripper_right2" reason="Adjacent"/>
+  <disable_collisions link1="gripper_left3" link2="gripper_right3" reason="Adjacent"/>
+  <disable_collisions link1="gripper_right1" link2="gripper_right2" reason="Adjacent"/>
+  <disable_collisions link1="gripper_right1" link2="gripper_right3" reason="Adjacent"/>
+  <disable_collisions link1="gripper_right2" link2="gripper_right3" reason="Adjacent"/>
+</robot>

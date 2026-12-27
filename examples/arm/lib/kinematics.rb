@@ -48,6 +48,17 @@ module Arm
        [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]]
     end
 
+    # The unit quaternion of a rotation matrix (rows).
+    def self.quaternion(m)
+      # Four ways to it; the one with the largest divisor.
+      trace = [m[0][0] + m[1][1] + m[2][2], m[0][0] - m[1][1] - m[2][2], m[1][1] - m[0][0] - m[2][2], m[2][2] - m[0][0] - m[1][1]]
+      i = trace.each_with_index.max[1]
+      s = 2 * Math.sqrt(1.0 + trace[i])
+      a, b, c = [m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1]].map { |x| x / s }
+      d, e, f = [m[0][1] + m[1][0], m[0][2] + m[2][0], m[1][2] + m[2][1]].map { |x| x / s }
+      [[s / 4, a, b, c], [a, s / 4, d, e], [b, d, s / 4, f], [c, e, f, s / 4]][i]
+    end
+
     FRAMES = PLACES.map { |pos, quat| [pos, matrix(quat)] }.freeze
 
     # [position, quaternion] of the gripper on the flange.
@@ -63,6 +74,7 @@ module Arm
     def initialize(tool_length: nil, mount: "parallel")
       pos, quat = Kinematics.mount(mount)
       place = [pos, Kinematics.matrix(quat)]
+      @grip = place[1]
       @tool_length = tool_length || TOOL_LENGTHS[mount]
       reach = TOOL[1] + @tool_length - TOOL_LENGTHS[mount]
       @tool = at(place, [TOOL[0], reach, TOOL[2]])
@@ -105,6 +117,13 @@ module Arm
 
     # The point between the fingertips.
     def tool(angles) = at(frames(angles).last, @tool)
+
+    # That point and how the hand is turned, a rotation matrix (rows) of the
+    # gripper's own frame.
+    def hand(angles)
+      flange = frames(angles).last
+      [at(flange, @tool), times(flange[1], @grip)]
+    end
 
     # The height of the lowest point of the moving arm (upper arm to fingers).
     def lowest(angles)
