@@ -176,6 +176,19 @@ class TestArmBody < Minitest::Test
     assert_equal "done", status
   end
 
+  def test_letting_go_is_not_done_before_the_fingers_begin
+    @d.gripper = 41.0
+    @b.grip(100)
+    [[1.0, 41.0], [1.6, 41.0], [1.9, 45.0]].each do |t, g|
+      @d.read_gripper(g)
+      @b.tick(t)
+    end
+    assert_equal "running", status
+    @d.read_gripper(99.0)
+    @b.tick(2.5)
+    assert_equal "done", status
+  end
+
   def test_lost_gripper_answers_are_not_rest
     @b.grip(100)
     @d.read_gripper(29.0)

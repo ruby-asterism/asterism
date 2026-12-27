@@ -68,6 +68,7 @@ module Arm
     STILL_TURN = 0.3      # degrees that are no turn
     GRIP_TOLERANCE = 2.0  # of 100
     GRIP_STILL = 0.5      # s between readings without a change: the fingers are at rest (on something)
+    GRIP_BEGIN = 2.0      # s given to fingers that have not moved: those that press on something begin late
 
     attr_reader :max_speed
 
@@ -285,12 +286,13 @@ module Arm
       return false if g.nil?
 
       if @job[:last].nil? || (g - @job[:last]).abs > 1.0
+        @job[:moved] = !@job[:last].nil?
         @job[:last] = g
         @job[:since] = now
       end
       return true if (g - @job[:target]).abs <= GRIP_TOLERANCE
 
-      now - @job[:since] >= GRIP_STILL
+      now - @job[:since] >= (@job[:moved] ? GRIP_STILL : GRIP_BEGIN)
     end
 
     def off = @job[:target].zip(@drive.angles).map { |a, b| (a - b).abs }
