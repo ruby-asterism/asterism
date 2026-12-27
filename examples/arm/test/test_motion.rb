@@ -24,6 +24,8 @@ class TestMotion < Minitest::Test
       @targets << [angles, job]
       Answer.new(!@silent, @result)
     end
+
+    def stop = Answer.new(true, true)
   end
 
   # The first three joints are the place, in metres.
@@ -48,8 +50,27 @@ class TestMotion < Minitest::Test
 
     def see(*what) = @seen = what
     def held = []
-    def things = [{ "name" => "cup" }]
+    def things = [{ "name" => "cup", "pos" => @cup || [0.2, 0.0, 0.0] }]
+    def put(pos) = @cup = pos
     def check_touch(names) = (names - ["cup"]).empty? ? names : raise(Arm::BadRequest, "no")
+  end
+
+  # A plan that is ready after some steps: over to the left by 0.1 m and half a second.
+  class FakePlanner
+    attr_accessor :result
+    attr_reader :start, :goals, :speed
+
+    Job = Struct.new(:result, :steps) do
+      def step = self.steps -= 1
+      def done? = steps <= 0
+    end
+
+    def plan(start, goals, things, speed:)
+      @start, @goals, @speed = start, goals, speed
+      to = [0.0, 0.1, 0.0, 0.0, 0.0, 0.0]
+      Job.new(@result || { "ok" => true, "motion" => [{ "t" => 0.5, "angles" => to }], "seconds" => 0.5, "line" => [[0, 0, 0]],
+                           "end" => { "angles" => to, "things" => things }, "took" => { "all" => 1 } }, 20)
+    end
   end
 
   LEFT = [0.0, 0.1, 0.0].freeze
@@ -57,7 +78,7 @@ class TestMotion < Minitest::Test
   def setup
     @arm = FakeArm.new
     @hand = FakeHand.new
-    @m = Arm::Motion.new(@arm, @hand, @ahead = FakeAhead.new, name: "test")
+    @m = Arm::Motion.new(@arm, @hand, @ahead = FakeAhead.new, name: "test", planner: @planner = FakePlanner.new)
     @now = 10.0
   end
 
@@ -163,6 +184,101 @@ class TestMotion < Minitest::Test
     assert @m.set_scene([], from: "pad")
     @m.saw([])
     assert_raises(Arm::Error) { @m.set_scene([], from: "pad") }
+  end
+
+  # ------------------------------------------------------------ plans
+
+  # The arm is where it was told last; the runner looks at the real clock, so
+  # the test's time is that too.
+  def live(seconds, velocity = nil)
+    ending = Arm.monotonic + seconds
+    while (now = Arm.monotonic) < ending
+      @m.seen(@arm.targets.last&.first || [0.0] * 6, 100.0)
+      @m.jog(velocity, from: "pad") if velocity
+      @m.tick(now)
+      sleep 0.002
+    end
+  end
+
+  def plan = @m.state["plan"]
+
+  def test_plan_then_run
+    @m.seen([0.0] * 6, 100.0)
+    id = @m.plan({ "pos" => [0.1, 0, 0] }, from: "app", speed: 50)
+    assert_equal ["planning", 50.0, 1], [plan["status"], @planner.speed, @planner.goals.size]
+    assert_raises(Arm::NotReady) { @m.run(id, from: "app") }
+    assert_raises(Arm::Busy) { @m.plan({ "wait" => 1 }, from: "other") }
+    live(0.1)
+    assert_equal ["ready", [[0, 0, 0]]], [plan["status"], @m.line]
+    assert_empty @arm.targets
+    assert_raises(Arm::BadRequest) { @m.run(id + 1, from: "app") }
+    @m.run(id, from: "app")
+    assert_equal "running", @m.state["status"]
+    assert_raises(Arm::Busy) { @m.plan({ "wait" => 1 }, from: "app") }
+    live(1.0)
+    assert_equal ["done", nil], plan.values_at("status", "why")
+    assert_equal [0.1, 0.0], [@arm.targets.last[0][1], plan["off"]["tool"]]
+    assert_empty @m.line
+  end
+
+  def test_run_looks_for_what_changed
+    { [[0.0, 2.0, 0.0, 0.0, 0.0, 0.0], 100.0, nil] => /joint2 has turned 2.0/, [[0.0] * 6, 50.0, nil] => /gripper has moved/,
+      [[0.0] * 6, 100.0, [0.2, 0.01, 0.0]] => /cup has moved/ }.each do |(angles, gripper, cup), why|
+      setup
+      @m.seen([0.0] * 6, 100.0)
+      id = @m.plan({ "wait" => 1 }, from: "app")
+      live(0.1)
+      @m.seen(angles, gripper)
+      @ahead.put(cup) if cup
+      assert_match why, assert_raises(Arm::NotReady) { @m.run(id, from: "app") }.message
+    end
+    assert_empty @arm.targets
+  end
+
+  def test_not_while_the_arm_moves
+    @m.seen([0.0] * 6, 100.0, { "kind" => "move", "done" => false })
+    assert_raises(Arm::Busy) { @m.plan({ "wait" => 1 }, from: "app") }
+    @m.seen([0.0] * 6, 100.0, { "kind" => "move", "done" => true })
+    @m.jog(LEFT, from: "pad")
+    assert_raises(Arm::Busy) { @m.plan({ "wait" => 1 }, from: "app") }
+  end
+
+  def test_go_runs_it_or_tells_why_not
+    @m.seen([0.0] * 6, 100.0)
+    @m.go({ "wait" => 1 }, from: "app")
+    live(1.2)
+    assert_equal "done", plan["status"]
+    @planner.result = { "ok" => false, "goal" => 0, "why" => "too far", "took" => { "all" => 1 } }
+    n = @arm.targets.size
+    @m.go({ "wait" => 1 }, from: "app")
+    live(0.2)
+    assert_equal ["failed", "too far", 0], plan.values_at("status", "why", "goal")
+    assert_equal n, @arm.targets.size
+  end
+
+  # Without a halt between: the same job, on from the last target.
+  def test_a_jog_takes_over
+    @m.seen([0.0] * 6, 100.0)
+    @m.go({ "wait" => 1 }, from: "app")
+    live(0.3)
+    @m.jog([0, 0, 0], from: "pad") # a stick at rest does not
+    assert_equal "running", plan["status"]
+    at = @arm.targets.last[0][1]
+    live(0.2, [0.1, 0.0, 0.0])
+    assert_equal ["stopped", "pad steers"], plan.values_at("status", "why")
+    assert_equal "moving", status[0]
+    assert_equal [nil, 7], @arm.targets.map(&:last).uniq
+    assert_operator @arm.targets.last[0][0], :>, 0.0
+    assert_in_delta at, @arm.targets.last[0][1], 0.02
+  end
+
+  def test_a_stop_ends_the_run
+    @m.seen([0.0] * 6, 100.0)
+    @m.go({ "wait" => 1 }, from: "app")
+    live(0.3)
+    @arm.result = Arm::NotFollowing.new("job 7 has ended: stop was called")
+    live(0.1)
+    assert_equal ["stopped", "job 7 has ended: stop was called"], plan.values_at("status", "why")
   end
 
   def test_blocked_and_on_again
