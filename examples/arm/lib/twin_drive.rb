@@ -20,6 +20,13 @@ module Arm
     alias gripper_reading reading # both are read at once
 
     def initialize(scene)
+      @steps = 0
+      @reading = 0
+      enter(scene)
+    end
+
+    # Another scene, the arm upright in it; the old one is the caller's to close.
+    def enter(scene)
       @scene = scene
       @model = scene.model
       @data = scene.data
@@ -27,8 +34,6 @@ module Arm
       # The actuators are these seven, in this order (model/arm.xml).
       raise "the model's actuators have changed" unless @model.id(:actuator, "joint1").zero? && @model.id(:actuator, "gripper") == 6
       @tool = @model.id(:site, "tool")
-      @steps = 0
-      @reading = 0
       reset
     end
 

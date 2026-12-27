@@ -1,7 +1,7 @@
 # Shows an arm in MuJoCo's viewer from its state topic, so it works for the
 # twin and for the real arm alike: subscribes asterism/<node>/arm/state (and
-# .../arm/world, which only the twin sends) and hands each value as a line of
-# JSON to view.py, which draws.
+# .../arm/world, which only the twin sends) and what motion.rb plans, and hands
+# each state as a line of JSON to view.py, which draws.
 #
 #   ruby examples/arm/view.rb --router tcp/127.0.0.1:7447 --arm twin             # a window
 #   ruby examples/arm/view.rb --router tcp/127.0.0.1:7447 --arm twin --png a.png # one picture, no display
@@ -31,9 +31,11 @@ command += ["--png", opt[:png]] if opt[:png]
 view = IO.popen(command, "w")
 net = Asterism.connect(opt[:router], node: opt[:name], app: "view")
 things = nil
+planned = []
 sent = false
 first = nil
 net.subscribe("#{opt[:arm]}/arm/world") { |v| things = v }
+net.subscribe("#{opt[:arm]}_motion/arm/plan") { |v| planned = v }
 net.subscribe("#{opt[:arm]}/arm/state") do |s|
   next if s["angles"].nil? || (opt[:png] && sent)
 
@@ -41,7 +43,7 @@ net.subscribe("#{opt[:arm]}/arm/state") do |s|
   first ||= Process.clock_gettime(Process::CLOCK_MONOTONIC)
   next if opt[:png] && things.nil? && Process.clock_gettime(Process::CLOCK_MONOTONIC) - first < 0.5
 
-  view.puts JSON.generate(s.merge("world" => things))
+  view.puts JSON.generate(s.merge("world" => things, "planned" => planned))
   view.flush
   sent = true
 end

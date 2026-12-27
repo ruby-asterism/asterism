@@ -7,6 +7,8 @@
 #
 # Of the simulation only (the real arm has no such object), "<node>/arm/world":
 #   world.reset     the arm upright, the box back on its mark
+#   world.reset([{"name" => "wall", "size" => [0.02, 0.2, 0.1], "pos" => [0.1, 0.1, 0.05]}, ...])
+#                   the arm upright and these things on the desk instead (lib/scene.rb); [] for none
 #   world.objects   [{"name" => "box", "pos" => [x, y, z], "quat" => [w, x, y, z], "size" => [x, y, z], ...}]
 # and the same list 10 times a second on asterism/<node>/arm/world, for view.rb,
 # ros.rb and motion.rb. Metres; size is the whole width (lib/scene.rb).
@@ -18,16 +20,25 @@ require "optparse"
 BOX = { "name" => "box", "shape" => "box", "size" => [0.025, 0.025, 0.025], "pos" => [0.2, 0.0, 0.0125], "mass" => 0.02 }.freeze
 
 class World
-  def initialize(drive, body)
+  METHODS = { reset: { args: %w[things], arity: -1, doc: "The arm upright, the box back on its mark, or the things given (a list as objects returns)." },
+              objects: { args: [], doc: "The things: name, shape, size, pos, quat." } }.freeze
+
+  def initialize(scene, drive, body)
+    @scene = scene
     @drive = drive
     @body = body
   end
 
-  def reset
+  def reset(things = [BOX])
+    scene = Arm::Scene.new(things, mount: @scene.mount)
     @body.stop
-    @drive.reset
+    @drive.enter(scene)
+    @scene.close
+    @scene = scene
     true
   end
+
+  def close = @scene.close
 
   def objects = @drive.objects
 end
@@ -47,7 +58,8 @@ scene = Arm::Scene.new([BOX], mount: opt[:mount])
 drive = Arm::TwinDrive.new(scene)
 body = Arm::Body.new(drive, kinematics: Arm::Kinematics.new(mount: opt[:mount]), max_speed: opt[:max_speed], log: Arm.method(:log))
 node = Arm::Node.new(opt[:router], opt[:node], body, state_hz: 50.0) # for a smooth picture in view.rb
-node.net.expose("world", World.new(drive, body), methods: { reset: 0, objects: 0 })
+world = World.new(scene, drive, body)
+node.net.expose("world", world, methods: World::METHODS)
 things = node.net.publish("world", desc: "the things on the desk (the simulation only)")
 
 running = true
@@ -76,5 +88,5 @@ begin
 ensure
   Arm.log("closing")
   node.close
-  scene.close
+  world.close
 end

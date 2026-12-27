@@ -26,7 +26,8 @@ module ArmInROS
   CLOSED = -0.7                    # rad, that joint at 0 and at 100
   OPEN = 0.15
   FRAME = "g_base"                 # the arm's base: x forward, z = 0 on the desk
-  CUBE, SPHERE, LINE_STRIP = 1, 2, 4 # visualization_msgs/Marker
+  CUBE, SPHERE, CYLINDER, LINE_STRIP = 1, 2, 3, 4 # visualization_msgs/Marker
+  SHAPES = { "box" => CUBE, "sphere" => SPHERE, "cylinder" => CYLINDER }.freeze
   LIFETIME = { sec: 1 }.freeze     # a marker nobody renews goes away
 
   module_function
@@ -50,7 +51,7 @@ module ArmInROS
             marker("hand", SPHERE, [0.01] * 3, [1.0, 0.2, 0.1], at: hand)]
     list << marker("trail", LINE_STRIP, [0.002, 0, 0], [0.1, 0.5, 1.0], points: trail.map { |p| xyz(p) }) if trail.size > 1
     list << marker("planned", LINE_STRIP, [0.003, 0, 0], [1.0, 0.8, 0.0], points: planned.map { |p| xyz(p) }) if planned.size > 1
-    things.each { |t| list << marker(t["name"], CUBE, t["size"], [0.9, 0.35, 0.2], at: t["pos"], turned: t["quat"]) }
+    things.each { |t| list << marker(t["name"], SHAPES.fetch(t["shape"] || "box"), t["size"], [0.9, 0.35, 0.2], at: t["pos"], turned: t["quat"]) }
     { markers: list }
   end
 
@@ -106,7 +107,7 @@ class MoveIt
   def reach(place, near)
     r = ask(:compute_ik, ik_request: { group_name: GROUP, ik_link_name: TIP, robot_state: state(near),
                                        pose_stamped: { header: { frame_id: ArmInROS::FRAME }, pose: pose(*place) },
-                                       timeout: { nanosec: 20_000_000 } })
+                                       timeout: { nanosec: 10_000_000 } })
     r.error_code.val == SUCCESS ? degrees(r.solution.joint_state.name, r.solution.joint_state.position) : nil
   end
 
