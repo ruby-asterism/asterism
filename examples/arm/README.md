@@ -31,7 +31,9 @@ Figures of the processes, what is in them and how they talk (in Japanese):
 | `lib/kinematics.rb` | forward kinematics in plain Ruby (the height check) |
 | `lib/arm_node.rb` | puts a body on the network; stops the arm when the router goes away |
 | `twin.rb` | the simulated arm |
-| `motion.rb`, `lib/motion.rb`, `lib/hand.rb` | [the hand steered in real time](#steering-the-hand): the program, who steers and how fast, the joints for a small step of the hand |
+| `lib/twin_drive.rb`, `lib/scene.rb` | the simulated arm's servos; the MuJoCo model with any things on the desk, and the gaps in it |
+| `motion.rb`, `lib/motion.rb`, `lib/hand.rb`, `lib/ahead.rb` | [the hand steered in real time](#steering-the-hand): the program, who steers and how fast, the joints for a small step of the hand, the look half a second ahead |
+| `rehearsal.rb`, `lib/rehearsal.rb` | [a planned motion tried in MuJoCo](#trying-a-motion-first) before an arm makes it |
 | `ros.rb`, `ros2/` | [the arm shown to ROS 2](#ros-2-and-rviz): the bridge; the container with RViz |
 | `sim.sh` | the simulated arm with everything around it: start, status, stop |
 | `real.rb`, `lib/mycobot.rb` | the real arm; its serial frames |
@@ -44,12 +46,12 @@ Figures of the processes, what is in them and how they talk (in Japanese):
 | `model/` | the desk, the box and the arm (MJCF) |
 | `MODEL_PIN`, `fetch.rb` | the maker's meshes: the commits and the sums, the download into `vendor/` (gitignored) |
 | `lib/collada.rb` | the gripper's meshes from COLLADA to STL, which MuJoCo reads (used by `fetch.rb`) |
-| `test/` | `rake test:arm`: frames, the bridge, jobs and checks, kinematics, the conversion, what ROS 2 is told |
+| `test/` | `rake test:arm`: frames, the bridge, jobs and checks, kinematics, the look ahead, the rehearsal, the conversion, what ROS 2 is told |
 
 ## The twin
 
-`./sim.sh start` brings up a router (in docker), `twin.rb`, `motion.rb` and
-MuJoCo's window, `./sim.sh stop` ends what it started. A router already on
+`./sim.sh start` brings up a router (in docker), `twin.rb`, `motion.rb`,
+`rehearsal.rb` and MuJoCo's window, `./sim.sh stop` ends what it started. A router already on
 port 7447 is used and left alone; `start --no-view` goes without the window,
 `start --rviz` adds [ROS 2 and RViz](#ros-2-and-rviz).
 It fetches what is missing the first time, a Python with `mujoco` in
@@ -114,15 +116,16 @@ package, best in a virtual environment: `--python venv/bin/python`.
 - `speed` is 1 to 100. A body has a limit of its own (`info["max_speed"]`:
   the twin 100, the real arm 40, `--max-speed`); a higher speed is taken as
   the limit, and the job tells the speed it got.
-- Not checked: the arm against itself and against things on the desk.
+- Not checked here: the arm against itself and against things on the desk.
+  `motion.rb` and `rehearsal.rb` look at those.
 
 The joint ranges are the smaller of the maker's model and the documented
 ones: joint 1 +-167.9, joint 2 +-119.9, joint 3 +-149.9, joint 4 +-144.9,
 joint 5 -155 to 160, joint 6 +-179.9 degrees.
 
 The twin has one more object, `<node>/arm/world`: `reset` (the arm upright,
-the box on its mark) and `objects` (where the box is and how large; also on the
-topic `asterism/<node>/arm/world`).
+the box on its mark) and `objects` (the [list of things](#things): the box; also
+on the topic `asterism/<node>/arm/world`).
 
 ## Steering the hand
 
@@ -133,8 +136,10 @@ second.
 
 | Call | What it does | Returns |
 |---|---|---|
-| `jog(velocity)` | moves the hand at `[forward, left, up]` in m/s, seen from the arm's base (at most 0.15 m/s), the hand kept turned as it is | the state, at once |
-| `state` | `{"status", "why", "by", "velocity", "tool"}`, also 10 times a second on the topic `asterism/<arm>_motion/arm/motion` | a Hash |
+| `jog(velocity, touch: [])` | moves the hand at `[forward, left, up]` in m/s, seen from the arm's base (at most 0.15 m/s), the hand kept turned as it is. `touch`: names of things that the fingers may touch | the state, at once |
+| `state` | `{"status", "why", "by", "velocity", "tool", "held"}`, also 10 times a second on the topic `asterism/<arm>_motion/arm/motion` | a Hash |
+| `scene` | the [things](#things) it knows of | a list |
+| `set_scene(things)` | tells it what is on the desk, for an arm without `arm/world` | `true` |
 | `info` | `{"arm", "max_speed", "ready", "features"}`; `ready` is a posture from which every direction is free, for `move` | a Hash |
 
 ```ruby
@@ -158,9 +163,96 @@ loop { motion.jog([0.05, 0, 0]); net.poll; sleep 0.03 }   # forward, until this 
   begin there. Go to `info["ready"]` first.
 - The hand's turn is kept, so the reach is less than the arm's: with the
   fingers down and 100 mm over the desk, from about 60 to 250 mm in front.
-- **Not checked: the arm against itself and things on the desk.** Pulled all
-  the way back, the simulated arm leans on its own base.
+- **It stops before it hits something.** 50 times a second the postures of the
+  next half second are put into MuJoCo and the gaps measured: between the
+  parts of the arm, to the desk and to the things. Where a gap closes the hand
+  slows down and stops 5 mm before; `why` says what: `link2 and gripper come
+  together`. The other ways stay free, also from a place that is nearer already.
+- `touch: ["box"]` lets the fingers, and only them, come to the box. The names
+  have to be those of things in `scene`.
+- A thing that touches both fingers goes with the hand (`held` in the state)
+  and is kept from the desk and the other things like the arm itself. So a
+  thing put down by `jog` stops 5 mm over the desk.
+- The things come from the topic `arm/world`. **An arm without it (the real
+  one) does not see them: tell it by `set_scene`, and again when something was
+  moved, taken or let go.**
 - `--mount` as given to `twin.rb`.
+
+These pairs are never looked at, since their shapes overlap at the joint
+between them or stand on each other:
+
+| | with |
+|---|---|
+| desk | base, link1 |
+| base | link1 |
+| link1 | link2 |
+| link2 | link3 |
+| link3 | link4 |
+| link4 | link5 |
+| link5 | gripper |
+| gripper | fingers |
+| fingers | each other |
+
+The shapes are the boxes and cylinders of `model/arm.xml`, not the meshes.
+`gripper` is the gripper's body, `fingers` are the pads and their links.
+
+### Things
+
+A list, the same for `arm/world`, `set_scene` and `rehearsal.rb`; metres:
+
+```ruby
+[{ "name" => "cup", "shape" => "cylinder", "size" => [0.06, 0.06, 0.09], "pos" => [0.2, 0.1, 0.045] }]
+```
+
+`shape` is `box` (when not given), `cylinder` or `sphere`; `size` the whole
+widths along x, y, z; `pos` the middle. Not needed: `quat` (w, x, y, z),
+`moves` (`false`: fixed where it is), `mass` (kg; else that of water).
+
+## Trying a motion first
+
+`rehearsal.rb` makes a planned motion in MuJoCo, with forces and the servos of
+the simulated arm, faster than real time and without a window. It moves no arm.
+
+```ruby
+rehearsal = net["twin_rehearsal/arm/rehearsal", timeout: 30]
+state = net["twin/arm/body"].state
+rehearsal.try({ "angles" => state["angles"], "gripper" => state["gripper"] },
+              [{ "t" => 2.0, "angles" => [17.97, -15.19, -82.25, 7.44, 0, 17.97] }, { "t" => 2.5, "grip" => 25 }],
+              things: net["twin/arm/world"].objects, touch: [["fingers", "box"], ["box", "desk"]])
+# => {"ok" => false, "why" => "fingers and cup are 4.1 mm apart", "what" => ["fingers", "cup"],
+#     "at" => [0.181, 0.092, 0.061], "t" => 1.12, "gap" => 0.0041, "off" => [0.0, ...], ...}
+```
+
+| Given | |
+|---|---|
+| `start` | `angles`, `gripper` (0 to 100). When the gripper holds something also `grip`, what it was told: it presses on |
+| `motion` | a list in order of time: `t` (s, at most 60) with `angles` and/or `grip`. Between two entries the joints turn evenly |
+| `things:` | what is on the desk; none when not given |
+| `touch:` | the pairs that may touch, of the names of things and `desk`, `base`, `link1` to `link5`, `gripper`, `fingers` |
+| `off:` | degrees that each joint is off in the further runs (0.5); 0: only as planned |
+| `max_speed:` | the body's (100): a joint that would have to turn faster is refused |
+
+- It fails (`ok` false) when two shapes come nearer than 5 mm and `touch` does
+  not name them, when a joint would be too fast, when the arm would be lower than
+  its body allows, does not arrive, or a thing falls off the desk. `why`, `what`,
+  `at` (metres), `t` and, where there is one, `gap` say more; `off` in which run.
+- Two that are nearer than 5 mm at the start (a thing on the desk) may stay so
+  or part. Once parted, they have to be named to come together again. Something
+  pushed along the desk is pressed into it a little: name that pair too.
+- When it is `ok`: `nearest` (the smallest gap, between what and when; not of
+  pairs named in `touch`), `arrived` (how far from the last `angles` it ends:
+  degrees, metres), `moved` (each thing's place and how far that is from the
+  first). **It does not judge where a thing ends up**: one that slipped out of the
+  fingers onto a desk it may touch is `ok`. Look at `moved`.
+- A real arm does not come exactly where it is told. So eight further runs have
+  every joint off by `off:` to one side or the other; there nothing may touch, but
+  5 mm are not asked for. 0.5 degrees move the hand by up to 7 mm, about what was
+  seen on the real arm; a single joint there was off by up to 2.
+- Motions of `move` have another course in time (`lib/twin_drive.rb`). What was
+  tried is what an arm does that gets the same angles by `follow` every 20 ms
+  (`Arm::Track#at` gives them).
+- A motion that passed can still fail on a real arm: the shapes are rough, and
+  the friction and the gripper's force are guesses.
 
 ## ROS 2 and RViz
 
