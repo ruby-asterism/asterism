@@ -1,8 +1,8 @@
 # Fetch the maker's myCobot 280 and gripper meshes (MODEL_PIN) into vendor/:
 # one file at a time from the pinned commits, each checked against its sha256.
 # The gripper's are COLLADA files, which MuJoCo does not read, so they are
-# turned into STL here. Only what comes with CRuby; nothing is installed
-# outside this directory.
+# turned into STL here; RViz (ros2/) takes the .dae files as they are. Only
+# what comes with CRuby; nothing is installed outside this directory.
 #
 #   ruby examples/arm/fetch.rb
 #
@@ -42,7 +42,8 @@ pins.each do |pin|
       FileUtils.mkdir_p(File.dirname(to))
       File.binwrite(to, body)
     end
-    next unless path.end_with?(".dae")
+    # The arm's own .dae files are RViz's; MuJoCo has them as STL already.
+    next unless File.basename(path).match?(/\Agripper_.*\.dae\z/)
 
     FileUtils.mkdir_p(File.join(dest, "stl"))
     File.binwrite(File.join(dest, "stl", "#{File.basename(path, '.dae')}.stl"), Collada.to_stl(File.read(to)))

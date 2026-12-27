@@ -2,8 +2,8 @@
 # repositories. fetch.rb downloads the files of each pinned commit from
 # <raw>/<commit>/<path>, checks each sha256 and puts them into
 # vendor/<name>/ (gitignored). A "name:" line begins a repository.
-# Only the meshes are loaded (model/arm.xml); the maker's own MJCF and URDFs
-# are kept to compare with.
+# MuJoCo loads only the meshes (model/arm.xml), RViz the parallel URDF and its
+# meshes (ros2/); the maker's MJCF and the other URDF are kept to compare with.
 # To update: change the commit and the sums, run fetch.rb, and run
 # test/test_kinematics.rb (the placements in model/arm.xml and
 # lib/kinematics.rb are the maker's numbers).
@@ -23,9 +23,9 @@ sha256.meshes_mujoco/joint5.stl: fa25cdcb98cda39be578be569ff49e9556178311581d340
 sha256.meshes_mujoco/joint6.stl: 43ea0023519513c41a4238d6d3b278d9e20138ff5a8f7a975e568e7d02f06d39
 sha256.meshes_mujoco/joint7.stl: de88cb3a12c0071766e0888681c211ffee8f22f77a030f0daf8b04d980c832fa
 
-# The adaptive gripper. The repository says BSD-3-Clause, its package
-# mycobot_description, where these files are, BSD-2-Clause. fetch.rb turns
-# the .dae files into vendor/mycobot_ros/stl/*.stl (lib/collada.rb).
+# The URDFs, the adaptive gripper and the arm as RViz shows it. The
+# repository says BSD-3-Clause, its package mycobot_description, where these
+# files are, BSD-2-Clause. fetch.rb turns the gripper's .dae files into vendor/mycobot_ros/stl/*.stl (lib/collada.rb).
 name: mycobot_ros
 repo: https://github.com/elephantrobotics/mycobot_ros
 raw: https://raw.githubusercontent.com/elephantrobotics/mycobot_ros
@@ -41,3 +41,18 @@ sha256.mycobot_description/urdf/mycobot_280_jn/gripper_left3.dae: 0c3a6d66fa35ae
 sha256.mycobot_description/urdf/mycobot_280_jn/gripper_right1.dae: 43bb4417b2b77ba6d38984d5b6660680316331e0728a0f07b4a08f55f21325b0
 sha256.mycobot_description/urdf/mycobot_280_jn/gripper_right2.dae: ff5a41a94f09839f9889f2d4d6da10a87cf5c3aad61b8e52badc1e99c54e4237
 sha256.mycobot_description/urdf/mycobot_280_jn/gripper_right3.dae: 28dbe1b8af9ee77620102e910c651161c88ef9b896faa4f0faae6f1d70e95822
+# The arm's own meshes and textures as the URDF names them, for RViz (ros2/)
+sha256.mycobot_description/urdf/mycobot_280_jn/G_base.dae: a1ba4b3ea36c9841ede40db888cf20758bd85bf23e356c9b3c55f506510bd2d7
+sha256.mycobot_description/urdf/mycobot_280_jn/joint1_jet.dae: 6f03a6eb645d1d0f3d667184c8d208c70cf8d62df2c8833a111438a8d79f64f9
+sha256.mycobot_description/urdf/mycobot_280_jn/joint2.dae: 1d55a623a653e906a841abf4a34e1afaa30f3dac1ac5464b788a5b9e3db9bf73
+sha256.mycobot_description/urdf/mycobot_280_jn/joint2.png: d5ce0a63b1cbb329dc650d5d2612e9d554966f055f0f163e2393403bfd7ac43c
+sha256.mycobot_description/urdf/mycobot_280_jn/joint3.dae: 3cfc542aeeb84fc652621e23ba30ee982f108673c47a7ab4ad5cec51eb799e50
+sha256.mycobot_description/urdf/mycobot_280_jn/joint3.png: d5ce0a63b1cbb329dc650d5d2612e9d554966f055f0f163e2393403bfd7ac43c
+sha256.mycobot_description/urdf/mycobot_280_jn/joint4.dae: 60850d0ccdfbbb4410dda2055739db752da7b07f1c8034290fde5dc5386ea3eb
+sha256.mycobot_description/urdf/mycobot_280_jn/joint4.png: d5ce0a63b1cbb329dc650d5d2612e9d554966f055f0f163e2393403bfd7ac43c
+sha256.mycobot_description/urdf/mycobot_280_jn/joint5.dae: 157ad3ae37856db0e7327b3b82ac1713d69decd53887673d62b65e8ef17c7b80
+sha256.mycobot_description/urdf/mycobot_280_jn/joint5.png: d5ce0a63b1cbb329dc650d5d2612e9d554966f055f0f163e2393403bfd7ac43c
+sha256.mycobot_description/urdf/mycobot_280_jn/joint6.dae: 79851e8b6557fe3136b9c9739b0ddd06a5dc47b400cf351a4c8b0cca85c44c0f
+sha256.mycobot_description/urdf/mycobot_280_jn/joint6.png: e4113e05b4783decd21d09e8df661673539b5d420cd682d0845ac9d8d8e7ce33
+sha256.mycobot_description/urdf/mycobot_280_jn/joint7.dae: 0c6c9b0c7f443146bd699ed31f474fb8aad54f848b7beb2212b02e3309c1ba97
+sha256.mycobot_description/urdf/mycobot_280_jn/joint7.png: 60eaec4ffbff386dd9a0b277220abfe32af93acb2485e5c8972c6e43818aaf0a
