@@ -1,0 +1,184 @@
+# lib/arm_body.rb: the checks, the jobs and the state, with a drive that
+# moves as the test says. No network.
+require "minitest/autorun"
+require_relative "../lib/arm_body"
+
+class TestArmBody < Minitest::Test
+  class Drive
+    attr_accessor :angles, :gripper, :reading, :problem, :error, :power, :features
+    attr_reader :calls
+
+    def initialize
+      @angles = [0.0] * 6
+      @gripper = 0.0
+      @reading = 0
+      @power = true
+      @features = %w[move grip stop free]
+      @calls = []
+    end
+
+    def kind = "test"
+    def move(angles, speed) = @calls << [:move, angles, speed]
+    def grip(value, speed) = @calls << [:grip, value, speed]
+    def halt(gripper) = @calls << [:halt, gripper]
+    def free(on) = @calls << [:free, on]
+
+    def read(angles)
+      @angles = angles
+      @reading += 1
+    end
+  end
+
+  def setup
+    @d = Drive.new
+    @b = Arm::Body.new(@d, max_speed: 40)
+  end
+
+  A = [10.0, 0.0, 0.0, 0.0, 0.0, 0.0].freeze
+
+  def status = @b.state["job"]["status"]
+
+  def test_bad_requests
+    [nil, 5, "x", [0] * 5, [0] * 7, [0, 0, 0, 0, 0, nil], [0, 0, 0, 0, 0, "1"], [Float::NAN, 0, 0, 0, 0, 0],
+     [0, Float::INFINITY, 0, 0, 0, 0]].each { |a| assert_raises(Arm::BadRequest, a.inspect) { @b.move(a) } }
+    assert_raises(Arm::BadRequest) { @b.move(A, speed: Float::NAN) }
+    assert_raises(Arm::BadRequest) { @b.grip("open") }
+    assert_raises(Arm::BadRequest) { @b.free(1) }
+    assert_raises(Arm::OutOfRange) { @b.move(A, speed: 0) }
+    assert_raises(Arm::OutOfRange) { @b.move(A, speed: 101) }
+    assert_raises(Arm::OutOfRange) { @b.grip(100.5) }
+    assert_empty @d.calls
+    assert_equal "none", status
+  end
+
+  def test_ranges
+    Arm::Body::JOINTS.each_with_index do |(name, lo, hi), i|
+      [lo - 0.1, hi + 0.1].each do |x|
+        a = [0.0] * 6
+        a[i] = x
+        e = assert_raises(Arm::OutOfRange) { @b.move(a) }
+        assert_includes e.message, name
+      end
+    end
+    assert_empty @d.calls
+  end
+
+  def test_too_low_there_and_on_the_way
+    e = assert_raises(Arm::TooLow) { @b.move([0, -119, -40, 0, 0, 0]) }
+    assert_includes e.message, "mm over the desk"
+    # Both ends are fine, but the straight way swings under the desk.
+    @d.angles = [0.0, -60.0, -60.0, -60.0, 0.0, 0.0]
+    bad = nil
+    (-119..119).step(7) do |j2|
+      (-149..149).step(7) do |j3|
+        to = [0.0, j2.to_f, j3.to_f, 0.0, 0.0, 0.0]
+        next if Arm::Kinematics.new.lowest(to) < 0.02 || Arm::Kinematics.new.lowest(@d.angles) < 0.02
+
+        begin
+          @b.move(to)
+        rescue Arm::TooLow => e
+          bad = e.message
+        end
+        break if bad
+      end
+      break if bad
+    end
+    assert_match(/on the way/, bad)
+  end
+
+  def test_an_arm_below_may_come_up
+    @d.angles = [0.0, -119.0, -40.0, 0.0, 0.0, 0.0]
+    @b.move([0] * 6)
+    assert_equal :move, @d.calls.last[0]
+  end
+
+  def test_a_move_ends_after_two_near_readings
+    assert_equal 1, @b.move(A)
+    @d.read([9.5, 0, 0, 0, 0, 0])
+    @b.tick(1.0)
+    @b.tick(1.1) # no new reading
+    assert_equal "running", status
+    @d.read([9.8, 0, 0, 0, 0, 0])
+    @b.tick(1.2)
+    assert_equal "done", status
+    assert_equal true, @b.state["job"]["done"]
+  end
+
+  def test_the_speed_limit
+    @b.move(A, speed: 90)
+    assert_equal [:move, A, 40.0], @d.calls.last
+    assert_equal 40.0, @b.state["job"]["speed"]
+  end
+
+  def test_a_new_job_cancels_the_old_one
+    seen = []
+    b = Arm::Body.new(@d, max_speed: 40, log: ->(t) { seen << t })
+    b.move(A)
+    assert_equal 2, b.grip(50)
+    assert_includes seen, "job 1: canceled"
+    assert_equal [[:halt, false], [:grip, 50.0, 40.0]], @d.calls.last(2)
+    b.move(A)
+    assert_equal [:halt, true], @d.calls[-2]
+  end
+
+  def test_a_refused_call_leaves_the_job_running
+    @b.move(A)
+    assert_raises(Arm::OutOfRange) { @b.move([999, 0, 0, 0, 0, 0]) }
+    assert_equal "running", status
+  end
+
+  def test_stop
+    @b.move(A)
+    assert_equal true, @b.stop
+    assert_equal "stopped", status
+    assert_equal [:halt, false], @d.calls.last
+  end
+
+  def test_grip_on_something
+    @b.grip(20)
+    [[1.0, 60.0], [1.2, 53.0], [1.4, 53.1], [1.6, 53.0]].each do |t, g|
+      @d.gripper = g
+      @b.tick(t)
+    end
+    assert_equal "running", status
+    @b.tick(1.8)
+    assert_equal "done", status
+  end
+
+  def test_too_late
+    @b.move(A)
+    @b.tick(1.0)
+    @b.tick(30.0)
+    assert_equal "failed", status
+    assert_match(/joint1 is 10.0 degrees away/, @b.state["job"]["why"])
+    assert_equal [:halt, false], @d.calls.last
+  end
+
+  def test_no_link
+    @d.problem = "no link"
+    assert_raises(Arm::NotReady) { @b.move(A) }
+    assert_equal "no link", @b.state["error"]
+    @d.problem = nil
+    @b.move(A)
+    @d.problem = "gone"
+    @b.tick(1.0)
+    assert_equal %w[failed gone], @b.state["job"].values_at("status", "why")
+  end
+
+  def test_the_router_gone
+    @b.move(A)
+    @b.halt("no router")
+    assert_equal %w[stopped] + ["no router"], @b.state["job"].values_at("status", "why")
+    assert_equal [:halt, false], @d.calls.last
+  end
+
+  def test_free
+    @b.move(A)
+    @b.free(true)
+    assert_equal "stopped", status
+    @d.power = false
+    assert_raises(Arm::NotReady) { @b.move(A) }
+    @d.features = %w[move grip stop]
+    assert_raises(Arm::NotSupported) { @b.free(true) }
+  end
+end

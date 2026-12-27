@@ -1,0 +1,113 @@
+<!-- The myCobot 280 (Jetson Nano version) with a two-finger gripper.
+     The joint placements, masses and inertias are the maker's
+     (elephantrobotics/mycobot_mujoco, Apache-2.0, xml/mycobot_280jn_mujoco.xml,
+     changed: quaternions made exact, joint ranges narrowed to the smaller of
+     the model's and the documented ones). Written for this example: the
+     collision shapes (boxes and cylinders, group 3), the gripper, the
+     actuators and the sites. The meshes are shown only; fetch.rb gets them.
+     The gripper is NOT a model of the maker's: two parallel fingers, 45 mm
+     apart at most, the point between the fingertips 100 mm from the flange. -->
+<mujocoinclude>
+  <compiler angle="degree" meshdir="../vendor/mycobot_mujoco/meshes_mujoco/"/>
+  <asset>
+    <mesh name="base_mesh" file="joint1_jet.stl"/>
+    <mesh name="link1_mesh" file="joint2.stl"/>
+    <mesh name="link2_mesh" file="joint3.stl"/>
+    <mesh name="link3_mesh" file="joint4.stl"/>
+    <mesh name="link4_mesh" file="joint5.stl"/>
+    <mesh name="link5_mesh" file="joint6.stl"/>
+    <mesh name="link6_mesh" file="joint7.stl"/>
+    <material name="shell" rgba="0.93 0.93 0.95 1" specular="0.3"/>
+    <material name="dark" rgba="0.25 0.27 0.30 1" specular="0.3"/>
+  </asset>
+  <default>
+    <default class="arm">
+      <joint type="hinge" axis="0 0 1" armature="0.01" damping="1"/>
+      <position kp="150" kv="8" forcerange="-12 12"/>
+      <default class="visual">
+        <geom type="mesh" contype="0" conaffinity="0" group="1" mass="0" material="shell"/>
+      </default>
+      <default class="hit">
+        <geom group="3" mass="0" rgba="0.2 0.6 1 0.4"/>
+      </default>
+      <default class="finger">
+        <joint type="slide" range="0 0.0225" armature="0.01" damping="2"/>
+        <position kp="600" kv="20" ctrlrange="0 0.0225" forcerange="-8 8"/>
+        <geom type="box" size="0.005 0.009 0.034" material="dark" friction="1.5 0.02 0.001" condim="4"
+              solref="0.004 1" solimp="0.95 0.99 0.001" mass="0.02"/>
+      </default>
+    </default>
+  </default>
+  <worldbody>
+    <body name="base" childclass="arm">
+      <geom class="visual" quat="0 0 0 1" mesh="base_mesh"/>
+      <geom class="hit" type="box" size="0.055 0.075 0.054" pos="0 0 0.055"/>
+      <body name="link1" pos="0 0 0.15756" gravcomp="1">
+        <inertial pos="0 -0.0048982 -0.0203936" quat="0.988685 0.150004 0 0" mass="0.153266" diaginertia="0.00010997 0.000104609 4.89092e-05"/>
+        <joint name="joint1" range="-167.9 167.9"/>
+        <geom class="visual" pos="0 0 -0.06096" quat="0.70710678 0 0 -0.70710678" mesh="link1_mesh"/>
+        <geom class="hit" type="cylinder" size="0.024 0.042" pos="0 0 -0.021"/>
+        <body name="link2" pos="0 0 -0.001" quat="0.5 0.5 0.5 -0.5" gravcomp="1">
+          <inertial pos="-0.0548658 0 0.0581352" quat="0.50338 0.49662 0.497294 0.502669" mass="0.4" diaginertia="0.000569683 0.000554829 8.82752e-05"/>
+          <joint name="joint2" range="-119.9 119.9"/>
+          <geom class="visual" pos="0 0 0.03256" quat="0.70710678 0 -0.70710678 0" mesh="link2_mesh"/>
+          <geom class="hit" type="box" size="0.076 0.023 0.026" pos="-0.054 0 0.0575"/>
+          <body name="link3" pos="-0.1104 0 0" gravcomp="1">
+            <inertial pos="-0.0454441 0 0.00478273" quat="0.508392 0.491471 0.491339 0.508508" mass="0.219069" diaginertia="0.000359328 0.000340078 6.35956e-05"/>
+            <joint name="joint3" range="-149.9 149.9"/>
+            <geom class="visual" pos="0 0 0.03056" quat="0.70710678 0 -0.70710678 0" mesh="link3_mesh"/>
+            <geom class="hit" type="box" size="0.067 0.021 0.027" pos="-0.047 0 0.0065"/>
+            <body name="link4" pos="-0.096 0 0.06462" quat="0.70710678 0 0 -0.70710678" gravcomp="1">
+              <inertial pos="0 -0.00761485 -0.00688111" quat="0.903244 0.429125 -0.00118023 0.00112811" mass="0.0576212" diaginertia="1.88765e-05 1.81573e-05 1.0565e-05"/>
+              <joint name="joint4" range="-144.9 144.9"/>
+              <geom class="visual" pos="0 0 -0.03356" quat="0.70710678 -0.70710678 0 0" mesh="link4_mesh"/>
+              <geom class="hit" type="box" size="0.019 0.028 0.026" pos="0 -0.0085 -0.0073"/>
+              <body name="link5" pos="0 -0.07318 0" quat="0.5 0.5 -0.5 0.5" gravcomp="1">
+                <inertial pos="0 0.00487808 -0.00751659" quat="0.395895 0.918296 0 0" mass="0.0904837" diaginertia="4.06947e-05 3.23387e-05 2.57661e-05"/>
+                <joint name="joint5" range="-155 160"/>
+                <geom class="visual" pos="0 0 -0.038" mesh="link5_mesh"/>
+                <geom class="hit" type="box" size="0.019 0.028 0.028" pos="0 0.0065 -0.0095"/>
+                <body name="link6" pos="0 0.0456 0" quat="0.70710678 -0.70710678 0 0" gravcomp="1">
+                  <inertial pos="0 0 -0.00514555" quat="0.276336 0.650875 -0.27633 0.650877" mass="0.0121397" diaginertia="1.94827e-06 1.13494e-06 1.13491e-06"/>
+                  <joint name="joint6" range="-179.9 179.9"/>
+                  <geom class="visual" pos="0 0 -0.012" mesh="link6_mesh"/>
+                  <site name="flange" pos="0 0 0" size="0.003" group="4"/>
+                  <site name="tool" pos="0 0 0.1" size="0.003" group="4" rgba="1 0 0 1"/>
+                  <body name="gripper" gravcomp="1">
+                    <geom name="palm" type="box" size="0.035 0.018 0.02" pos="0 0 0.022" material="dark" mass="0.08"/>
+                    <body name="finger_l" pos="0.005 0 0.076" childclass="finger" gravcomp="1">
+                      <joint name="finger_l" axis="1 0 0"/>
+                      <geom name="finger_l"/>
+                    </body>
+                    <body name="finger_r" pos="-0.005 0 0.076" childclass="finger" gravcomp="1">
+                      <joint name="finger_r" axis="-1 0 0"/>
+                      <geom name="finger_r"/>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <contact>
+    <exclude body1="base" body2="link1"/>
+    <exclude body1="finger_l" body2="finger_r"/>
+  </contact>
+  <equality>
+    <!-- the two fingers move together, as one motor drives both -->
+    <joint joint1="finger_l" joint2="finger_r" solref="0.005 1"/>
+  </equality>
+  <actuator>
+    <position class="arm" name="joint1" joint="joint1"/>
+    <position class="arm" name="joint2" joint="joint2"/>
+    <position class="arm" name="joint3" joint="joint3"/>
+    <position class="arm" name="joint4" joint="joint4"/>
+    <position class="arm" name="joint5" joint="joint5"/>
+    <position class="arm" name="joint6" joint="joint6"/>
+    <position class="finger" name="finger_l" joint="finger_l"/>
+    <position class="finger" name="finger_r" joint="finger_r"/>
+  </actuator>
+</mujocoinclude>

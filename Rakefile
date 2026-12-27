@@ -10,6 +10,9 @@
 #                      repeated and swapped pieces, a connection down, a
 #                      receiver started again, sha256; over a stand-in for
 #                      the calls (no Zenoh)
+#   rake test:arm      examples/arm: the serial frames, the jobs and the
+#                      checks, the forward kinematics (against MuJoCo when it
+#                      and the arm's meshes are fetched). No Zenoh, no arm
 #   rake test:objects  the object layer, node profiles, statuses, topics,
 #                      several connections in one program, the shared
 #                      places and
@@ -76,6 +79,11 @@ namespace :test do
   desc "Files carried in pieces with resending (data/transfer), over a stand-in for the calls (no Zenoh)"
   task :transfer do
     sh RbConfig.ruby, File.join(ROOT, "test/test_transfer.rb")
+  end
+
+  desc "examples/arm: serial frames, jobs and checks, kinematics (no Zenoh, no arm; MuJoCo's part when fetched)"
+  task :arm do
+    Dir.glob(File.join(ROOT, "examples/arm/test/test_*.rb")).sort.each { |t| sh RbConfig.ruby, t }
   end
 
   desc "Message types: generator, type hashes, CDR, bundled types (no Zenoh)"
@@ -473,7 +481,7 @@ namespace :bench do
 end
 
 desc "Run the test suites"
-task test: ["test:msgs", "test:transfer", "test:objects", "test:api", "test:cli", "test:protocol"]
+task test: ["test:msgs", "test:transfer", "test:arm", "test:objects", "test:api", "test:cli", "test:protocol"]
 
 def ros2_image!
   img = ENV["ASTERISM_ROS2_IMAGE"].to_s

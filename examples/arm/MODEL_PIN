@@ -1,0 +1,20 @@
+# Pinned myCobot 280 model (elephantrobotics/mycobot_mujoco, Apache-2.0) for
+# examples/arm. fetch.rb downloads these files of that commit from
+# <raw>/<commit>/<path>, checks each sha256 and puts them into
+# vendor/mycobot_mujoco/ (gitignored). Only the meshes are loaded
+# (model/arm.xml); the maker's own MJCF is kept to compare with.
+# To update: change the commit and the sums, run fetch.rb, and run
+# test/test_kinematics.rb (the joint placements in model/arm.xml and
+# lib/kinematics.rb are the maker's numbers).
+repo: https://github.com/elephantrobotics/mycobot_mujoco
+raw: https://raw.githubusercontent.com/elephantrobotics/mycobot_mujoco
+commit: 72b7a1b01800304d90a33ef2c17776a3e9687472
+sha256.LICENSE: c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4
+sha256.xml/mycobot_280jn_mujoco.xml: accdaa16d77e6c1891ac72e4d75c1ee03b70c33a6e4733c5aa91494e350eea2b
+sha256.meshes_mujoco/joint1_jet.stl: 866cdbb9273301d50936b1bb7aae0c421db3da635b3c39e9e4754af98724a875
+sha256.meshes_mujoco/joint2.stl: 7bd78eff4b1a2136d1e0fd6c0649f101fc011eb0ccc429da25e2bc0c2f4c22f9
+sha256.meshes_mujoco/joint3.stl: 4170164318e10f81ab58dff1bac31906ecd72e70d05fd85e6d0df7f1332e1340
+sha256.meshes_mujoco/joint4.stl: 706ad47c2067178cbb6f264c88afd9efb8967c0cde113f654e1928823a107083
+sha256.meshes_mujoco/joint5.stl: fa25cdcb98cda39be578be569ff49e9556178311581d34068b893c43e3463df0
+sha256.meshes_mujoco/joint6.stl: 43ea0023519513c41a4238d6d3b278d9e20138ff5a8f7a975e568e7d02f06d39
+sha256.meshes_mujoco/joint7.stl: de88cb3a12c0071766e0888681c211ffee8f22f77a030f0daf8b04d980c832fa

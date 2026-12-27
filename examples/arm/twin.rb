@@ -1,0 +1,171 @@
+# The arm's twin: MuJoCo (examples/mujoco/lib/mujoco.rb, through Fiddle) runs
+# a myCobot 280 with a two-finger gripper on a desk, in real time, as the
+# Asterism object "<node>/arm/body" (lib/arm_body.rb has the calls).
+#
+#   ruby examples/mujoco/fetch.rb && ruby examples/arm/fetch.rb     # once
+#   ruby examples/arm/twin.rb --router tcp/127.0.0.1:7447 [--node twin]
+#
+# Of the simulation only (the real arm has no such object), "<node>/arm/world":
+#   world.reset     the arm upright, the box back on its mark
+#   world.objects   [{"name" => "box", "pos" => [x, y, z], "quat" => [w, x, y, z]}]
+# and the same list 10 times a second on asterism/<node>/arm/world, for view.rb.
+require_relative "lib/arm_node"
+require_relative "../mujoco/lib/mujoco"
+require "optparse"
+
+# The simulated arm as a drive (see lib/arm_body.rb).
+class TwinDrive
+  STEPS = 5           # physics steps per control period (2 ms x 5 = 100 Hz)
+  FINGER = 0.0225     # m each finger travels: gripper 0 to 100
+  GRIP_FULL = 200.0   # gripper units per second at speed 100 (provisional)
+  JOINTS = %w[joint1 joint2 joint3 joint4 joint5 joint6].freeze
+  DEG = 180.0 / Math::PI
+
+  attr_reader :reading, :angles, :gripper
+
+  def initialize(path)
+    @lib = MuJoCo::Lib.open
+    @model = MuJoCo::Model.load_xml(@lib, path)
+    @data = MuJoCo::Data.new(@model)
+    @q = JOINTS.map { |n| @model.read(:jnt_qposadr, @model.id(:joint, n))[0] }
+    @act = JOINTS.map { |n| @model.id(:actuator, n) }
+    @fingers = %w[finger_l finger_r].map { |n| [@model.read(:jnt_qposadr, @model.id(:joint, n))[0], @model.id(:actuator, n)] }
+    @tool = @model.id(:site, "tool")
+    @box = @model.read(:jnt_qposadr, @model.id(:joint, "box"))[0]
+    @steps = 0
+    @reading = 0
+    reset
+  end
+
+  def kind = "twin"
+  def features = %w[move grip stop]
+  def problem = nil
+  def error = nil
+  def power = true
+
+  # Simulated seconds since the start, through resets (paces the main loop).
+  def clock = @steps * @model.timestep
+
+  def reset
+    @data.reset
+    @way = nil
+    @at = [0.0] * 6      # where the servos are told to be, degrees
+    @grip_at = 0.0
+    @grip_to = 0.0
+    @grip_step = 0.0
+    read
+  end
+
+  # All joints start and arrive together, slow at both ends; the fastest one
+  # peaks at the speed.
+  def move(angles, speed)
+    far = angles.zip(@at).map { |a, b| (a - b).abs }.max
+    seconds = 1.5 * far / (Arm::FULL_SPEED * speed / 100.0)
+    @way = { from: @at, to: angles, seconds: [seconds, 0.1].max, t: 0.0 }
+  end
+
+  def grip(value, speed)
+    @grip_to = value
+    @grip_step = GRIP_FULL * speed / 100.0 * STEPS * @model.timestep
+  end
+
+  def halt(gripper)
+    @way = nil
+    @grip_to = @grip_at = @gripper if gripper
+  end
+
+  # One control period.
+  def control
+    dt = STEPS * @model.timestep
+    if @way
+      @way[:t] += dt
+      s = [@way[:t] / @way[:seconds], 1.0].min
+      s = s * s * (3.0 - 2.0 * s)
+      @at = @way[:from].zip(@way[:to]).map { |a, b| a + (b - a) * s }
+      @way = nil if s >= 1.0
+    end
+    @grip_at += (@grip_to - @grip_at).clamp(-@grip_step, @grip_step)
+    @at.each_with_index { |a, i| @data.write(:ctrl, @act[i], a / DEG) }
+    @fingers.each { |_, act| @data.write(:ctrl, act, @grip_at / 100.0 * FINGER) }
+    @data.step(STEPS)
+    @steps += STEPS
+    read
+  end
+
+  def objects
+    v = @data.read(:qpos, @box, 7)
+    [{ "name" => "box", "pos" => v[0, 3].map { |x| x.round(4) }, "quat" => v[3, 4].map { |x| x.round(4) } }]
+  end
+
+  # The simulator's own position of the point between the fingertips.
+  def tool = @data.read(:site_xpos, 3 * @tool, 3)
+
+  def close
+    @data.close
+    @model.close
+  end
+
+  private
+
+  def read
+    @angles = @q.map { |i| @data.read(:qpos, i)[0] * DEG }
+    @gripper = (@fingers.sum { |i, _| @data.read(:qpos, i)[0] } / 2.0 / FINGER * 100.0).clamp(0.0, 100.0)
+    @reading += 1
+  end
+end
+
+class World
+  def initialize(drive, body)
+    @drive = drive
+    @body = body
+  end
+
+  def reset
+    @body.stop
+    @drive.reset
+    true
+  end
+
+  def objects = @drive.objects
+end
+
+return unless $PROGRAM_NAME == __FILE__
+
+opt = { router: "tcp/127.0.0.1:7447", node: "twin", max_speed: 100.0 }
+OptionParser.new do |o|
+  o.on("--router LOC") { |v| opt[:router] = v }
+  o.on("--node ID", "Asterism node ID (default twin)") { |v| opt[:node] = v }
+  o.on("--max-speed N", Float, "the highest speed taken (default 100; the real arm's is 40)") { |v| opt[:max_speed] = v }
+end.parse!
+
+drive = TwinDrive.new(File.expand_path("model/scene.xml", __dir__))
+body = Arm::Body.new(drive, max_speed: opt[:max_speed], log: Arm.method(:log))
+node = Arm::Node.new(opt[:router], opt[:node], body)
+node.net.expose("world", World.new(drive, body), methods: { reset: 0, objects: 0 })
+things = node.net.publish("world", desc: "the things on the desk (the simulation only)")
+
+running = true
+trap("INT") { running = false }
+trap("TERM") { running = false }
+t0 = Arm.monotonic
+next_world = t0
+begin
+  while running
+    now = Arm.monotonic
+    # The simulated clock follows the wall clock; after a stall it goes on
+    # from there instead of racing.
+    t0 = now - drive.clock - 0.1 if now - t0 - drive.clock > 0.1
+    drive.control while drive.clock < now - t0
+    break unless node.poll
+
+    if now >= next_world
+      things.put(drive.objects)
+      next_world = [next_world + 0.1, now].max
+    end
+    sleep 0.002
+  end
+ensure
+  Arm.log("closing")
+  node.close
+  drive.close
+end

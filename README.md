@@ -17,7 +17,7 @@ repository holds the pure Ruby layers, written once for every Ruby:
 | `test/` | `test/msgs` (types, CDR; CRuby only), `test_asterism.rb` (objects and ROS between CRuby sessions), `test_profile.rb` (node profiles), `test_status.rb` (application statuses), `test_meta_apps.rb` (the meta's args / doc, on_app_join / on_app_leave), `test_cli.rb` (the command line), `test_session.rb` (`Connection#session`, `on_join` / `on_leave`), `test_connections.rb` (several connections in one program), `test_api_*.rb` (the CRuby API), `bench_poll.rb` (`rake bench:poll`) |
 | `test/protocol/` | the conformance samples of the wire protocol (`samples.json`), the driver that checks an implementation against them, and the Ruby node it checks (`rake test:protocol`, `rake test:protocol_mruby`; [docs/protocol.md](docs/protocol.md)) |
 | `host_test/` | `rake test:mruby`: the shared layer on mruby (profiles between two mruby processes; `Connection#session`, `on_join` / `on_leave` and the time of a poll against `peer.rb`); with `rake test:cross`, topics with a CRuby node and several connections in one mruby program |
-| `examples/` | CRuby: `node.rb` (objects with a board), `node_polled.rb` (the same with the portable API of the boards), `ros2_talker.rb` (topics, a timer, services with ROS 2), `ros2_rover.rb` (drive a ROS 2 robot: `/cmd_vel`, `/odom`, `/imu`), `zenoh.rb` (plain Zenoh), `mujoco/` (MuJoCo run from CRuby through Fiddle, its robot exposed as Asterism objects; see its README) |
+| `examples/` | CRuby: `node.rb` (objects with a board), `node_polled.rb` (the same with the portable API of the boards), `ros2_talker.rb` (topics, a timer, services with ROS 2), `ros2_rover.rb` (drive a ROS 2 robot: `/cmd_vel`, `/odom`, `/imu`), `zenoh.rb` (plain Zenoh), `mujoco/` (MuJoCo run from CRuby through Fiddle, its robot exposed as Asterism objects; see its README), `arm/` (a myCobot 280 robot arm and its MuJoCo twin as the same Asterism object; see its README) |
 
 The Zenoh binding underneath is a separate gem with the same Ruby API on
 each Ruby:
@@ -132,6 +132,7 @@ these repositories.
 rake                  # every suite
 rake test:msgs        # generator, type hashes, CDR, bundled types (CRuby only; no Zenoh, no docker)
 rake test:transfer    # files in pieces (Asterism::Transfer) over a stand-in for the calls: lost, repeated, swapped pieces, a connection down, a receiver started again
+rake test:arm         # examples/arm: serial frames, jobs and checks, kinematics (no Zenoh, no arm)
 rake test:objects     # objects, profiles, statuses, topics, several connections in one program and Asterism::ROS between CRuby sessions
 rake test:api         # the CRuby API (blocks, receiving threads, Enumerators)
 rake test:cli         # the command line (exe/asterism), its Tab completion and its MCP bridge (the mcp gem's client; skipped without it)
@@ -179,6 +180,12 @@ ruby examples/ros2_rover.rb --router tcp/192.0.2.2:7447 [--keys]
 ruby examples/mujoco/fetch.rb
 ruby examples/mujoco/rover.rb --router tcp/192.0.2.2:7447
 ruby examples/mujoco/drive.rb --router tcp/192.0.2.2:7447 [--keys]
+
+# a robot arm (myCobot 280) and its MuJoCo twin behind the same object
+# <node>/arm/body: one script for both (examples/arm/README.md)
+ruby examples/arm/fetch.rb
+ruby examples/arm/twin.rb --router tcp/192.0.2.2:7447
+ruby examples/arm/script.rb --router tcp/192.0.2.2:7447 --arm twin
 
 # plain Zenoh: run two with different --name
 ruby examples/zenoh.rb --router tcp/192.0.2.2:7447 --name pc1
