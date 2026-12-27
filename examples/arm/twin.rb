@@ -7,8 +7,9 @@
 #
 # Of the simulation only (the real arm has no such object), "<node>/arm/world":
 #   world.reset     the arm upright, the box back on its mark
-#   world.objects   [{"name" => "box", "pos" => [x, y, z], "quat" => [w, x, y, z]}]
-# and the same list 10 times a second on asterism/<node>/arm/world, for view.rb.
+#   world.objects   [{"name" => "box", "pos" => [x, y, z], "quat" => [w, x, y, z], "size" => [x, y, z]}]
+# and the same list 10 times a second on asterism/<node>/arm/world, for view.rb
+# and ros.rb. Metres; size is the whole width.
 require_relative "lib/arm_node"
 require_relative "../mujoco/lib/mujoco"
 require "optparse"
@@ -25,6 +26,7 @@ class TwinDrive
                       # this much ahead, or the arm would come behind and run on after the last target
   GRIP_FULL = 200.0   # gripper units per second at speed 100 (provisional)
   JOINTS = %w[joint1 joint2 joint3 joint4 joint5 joint6].freeze
+  BOX = [0.025, 0.025, 0.025].freeze # m, the box of model/scene.xml
   STILL = ([0.0] * 6).freeze
   DEG = 180.0 / Math::PI
 
@@ -115,7 +117,7 @@ class TwinDrive
 
   def objects
     v = @data.read(:qpos, @box, 7)
-    [{ "name" => "box", "pos" => v[0, 3].map { |x| x.round(4) }, "quat" => v[3, 4].map { |x| x.round(4) } }]
+    [{ "name" => "box", "pos" => v[0, 3].map { |x| x.round(4) }, "quat" => v[3, 4].map { |x| x.round(4) }, "size" => BOX }]
   end
 
   # The simulator's own position of the point between the fingertips.

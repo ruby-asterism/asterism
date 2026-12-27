@@ -1,0 +1,53 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Background Color: 48; 48; 48
+    Fixed Frame: g_base
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Cell Size: 0.1
+      Plane Cell Count: 10
+      Color: 160; 160; 164
+      Alpha: 0.5
+      Enabled: true
+    - Class: rviz_default_plugins/RobotModel
+      Name: Arm
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Durability Policy: Transient Local
+      Collision Enabled: false
+      Visual Enabled: true
+      Enabled: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Desk, things, hand and its trail
+      Topic:
+        Value: /arm_markers
+      Enabled: true
+    - Class: rviz_default_plugins/TF
+      Name: Frames
+      Marker Scale: 0.1
+      Enabled: false
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Measure
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Name: Current View
+      Target Frame: g_base
+      Distance: 0.9
+      Focal Point:
+        X: 0.1
+        Y: 0.06
+        Z: 0.14
+      Yaw: 0.61
+      Pitch: 0.38
+Window Geometry:
+  Width: 1200
+  Height: 800
