@@ -98,16 +98,48 @@ class TestArmBody < Minitest::Test
     assert_equal :move, @d.calls.last[0]
   end
 
-  def test_a_move_ends_after_two_near_readings
-    assert_equal 1, @b.move(A)
-    @d.read([9.5, 0, 0, 0, 0, 0])
-    @b.tick(1.0)
-    @b.tick(1.1) # no new reading
+  def test_a_move_ends_at_rest_near_the_target
+    @b.move(A)
+    # Passing by: near, but still turning
+    [[1.0, 9.2], [1.1, 9.9], [1.2, 10.8]].each do |t, x|
+      @d.read([x, 0.0, 0.0, 0.0, 0.0, 0.0])
+      @b.tick(t)
+    end
+    @b.tick(3.0) # no new reading
     assert_equal "running", status
-    @d.read([9.8, 0, 0, 0, 0, 0])
-    @b.tick(1.2)
+    @d.read([10.9, 0.0, 0.0, 0.0, 0.0, 0.0])
+    @b.tick(1.6)
+    assert_equal "running", status
+    @d.read([10.9, 0.0, 0.0, 0.0, 0.0, 0.0])
+    @b.tick(1.75)
     assert_equal "done", status
-    assert_equal true, @b.state["job"]["done"]
+  end
+
+  def test_a_small_move_is_not_done_before_it_begins
+    @b.move([0.8, 0.0, 0.0, 0.0, 0.0, 0.0])
+    [1.0, 1.3].each do |t|
+      @d.read([0.0] * 6)
+      @b.tick(t)
+    end
+    assert_equal "running", status
+  end
+
+  def test_the_tolerance
+    b = Arm::Body.new(@d, max_speed: 40, tolerance: 3.0)
+    b.move(A)
+    [1.0, 1.6].each do |t|
+      @d.read([7.9, 0.0, 0.0, 0.0, 0.0, 0.0])
+      b.tick(t)
+    end
+    assert_equal "done", b.state["job"]["status"]
+  end
+
+  def test_late_from_outside_the_range
+    @d.angles = [0.0, 0.0, 0.0, -147.1, 0.0, 0.0]
+    @b.move([0.0, 0.0, 0.0, -142.0, 0.0, 0.0])
+    @b.tick(1.0)
+    @b.tick(30.0)
+    assert_includes @b.state["job"]["why"], "joint4 began at -147.1, outside its range"
   end
 
   def test_the_speed_limit

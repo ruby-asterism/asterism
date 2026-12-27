@@ -64,12 +64,15 @@ module Arm
     }.freeze
     CLEARANCE = 0.005     # m: nothing of the arm goes lower over the desk
     PATH_STEP = 3.0       # degrees between the points checked on the way
+    STILL = 0.5           # s without a turn: the arm is at rest. Longer than the real arm takes to begin (0.3 s)
+    STILL_TURN = 0.3      # degrees that are no turn
     GRIP_TOLERANCE = 2.0  # of 100
     GRIP_STILL = 0.5      # s between readings without a change: the fingers are at rest (on something)
 
     attr_reader :max_speed
 
-    # tolerance: degrees from the target (each joint) that count as arrived.
+    # tolerance: an arm at rest with each joint this near its target (degrees)
+    # has arrived.
     def initialize(drive, max_speed:, tolerance: 1.0, kinematics: Kinematics.new, log: ->(_) {})
       @drive = drive
       @max_speed = max_speed
@@ -147,7 +150,7 @@ module Arm
       return fail_job(why) if why
 
       @job[:start] ||= now
-      arrived = @job[:kind] == "move" ? there? : gripped?(now)
+      arrived = @job[:kind] == "move" ? there?(now) : gripped?(now)
       return finish("done") if arrived
 
       fail_job(late) if now - @job[:start] > @job[:limit]
@@ -231,7 +234,7 @@ module Arm
       end
       @number += 1
       @job = { id: @number, kind: kind, target: target, speed: speed, status: "running", why: nil,
-               reading: kind == "grip" ? @drive.gripper_reading : @drive.reading, near: 0 }
+               reading: kind == "grip" ? @drive.gripper_reading : @drive.reading, from: @drive.angles }
       @log.call("job #{@number}: #{kind} #{target.inspect} at #{speed}")
     end
 
@@ -256,14 +259,19 @@ module Arm
         "status" => @job[:status], "done" => !running?, "why" => @job[:why] }
     end
 
-    # Arrived: two readings in a row, taken after the start, near the target.
-    def there?
+    # Arrived: at rest near the target. Near alone is not enough: an arm that
+    # passes by is still turning, and one that is told to go a degree has not
+    # begun. Only readings taken after the start count.
+    def there?(now)
       return false if @drive.reading == @job[:reading]
 
       @job[:reading] = @drive.reading
-      near = off.max <= @tolerance
-      @job[:near] = near ? @job[:near] + 1 : 0
-      @job[:near] >= 2
+      a = @drive.angles
+      if @job[:last].nil? || a.zip(@job[:last]).any? { |x, y| (x - y).abs > STILL_TURN }
+        @job[:last] = a
+        @job[:since] = now
+      end
+      off.max <= @tolerance && now - @job[:since] >= STILL
     end
 
     # At the value, or at rest before it (the fingers hold something). Only
@@ -291,7 +299,12 @@ module Arm
       return "the gripper did not come to rest in time" if @job[:kind] == "grip"
 
       i = off.each_with_index.max[1]
-      format("did not arrive in time: %s is %.1f degrees away", JOINTS[i][0], off[i])
+      why = format("did not arrive in time: %s is %.1f degrees away", JOINTS[i][0], off[i])
+      out = JOINTS.each_with_index.find { |(_, lo, hi), n| !@job[:from][n].between?(lo, hi) }
+      return why unless out
+
+      # Seen on a real arm: it answers no error and does not move
+      why + format("; %s began at %.1f, outside its range, and an arm may ignore moves from there", out[0][0], @job[:from][out[1]])
     end
   end
 end

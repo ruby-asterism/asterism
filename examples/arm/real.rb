@@ -12,7 +12,7 @@ require_relative "lib/arm_node"
 require_relative "lib/mycobot"
 require "optparse"
 
-opt = { router: "tcp/127.0.0.1:7447", node: "desk", address: nil, baud: 1_000_000, max_speed: 40.0, tolerance: 1.0,
+opt = { router: "tcp/127.0.0.1:7447", node: "desk", address: nil, baud: 1_000_000, max_speed: 40.0, tolerance: 3.0,
         tool: Arm::Kinematics::TOOL_LENGTH }
 OptionParser.new do |o|
   o.on("--router LOC") { |v| opt[:router] = v }
@@ -25,7 +25,7 @@ OptionParser.new do |o|
   o.on("--serial DEVICE", "the arm's serial port on this machine, instead of --bridge") { |v| opt[:address] = v }
   o.on("--baud N", Integer, "with --serial (default 1000000; some versions 115200)") { |v| opt[:baud] = v }
   o.on("--max-speed N", Float, "the highest speed taken (default 40)") { |v| opt[:max_speed] = v }
-  o.on("--tolerance DEG", Float, "a joint this near its target has arrived (default 1.0)") { |v| opt[:tolerance] = v }
+  o.on("--tolerance DEG", Float, "an arm at rest this near its target has arrived (default 3.0)") { |v| opt[:tolerance] = v }
   o.on("--tool METRES", Float, "from the flange to the point between the fingertips (default 0.105)") { |v| opt[:tool] = v }
 end.parse!
 abort "real.rb: --bridge HOST:PORT or --serial DEVICE" unless opt[:address]

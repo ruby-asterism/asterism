@@ -149,8 +149,14 @@ ruby examples/arm/script.rb --router tcp/127.0.0.1:7447 --arm desk --speed 10
 - `--listen` has no default. **The bridge has no password: whoever reaches
   the port can move the arm.** Use an address only your PC reaches, or
   `127.0.0.1` with an SSH tunnel.
-- The serial port and the speed are not confirmed. The maker's examples use
-  `/dev/ttyTHS1` at 1000000 baud; try `--baud 115200` if nothing answers.
+- The maker's examples use `/dev/ttyTHS1` at 1000000 baud. An arm on USB (a
+  CH340) answered on `/dev/ttyUSB0` at 1000000; try `--baud 115200` if nothing
+  answers.
+- Seen on that arm, with joint 4 alone, at speeds 10 and 30: it comes to rest
+  1 to 2 degrees from the target. So a move is done when the arm is at rest
+  within 3 degrees (`--tolerance`).
+- With joint 4 at -147 degrees, outside its range of 145, the arm ignored a
+  move of all joints and reported no error. Turn such a joint back first.
 - Starting `real.rb` only reads. It sends nothing that moves the arm or
   switches its servos until somebody calls.
 
