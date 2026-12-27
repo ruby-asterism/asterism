@@ -1,6 +1,6 @@
 # A thin Ruby skin over MuJoCo's C API, through Ruby's standard Fiddle.
 # Only what examples/mujoco needs: load a model from XML, make its data,
-# step / forward / reset, names to ids, and read and write the arrays of
+# step / forward / reset, a site's Jacobian, names to ids, and read and write the arrays of
 # mjModel and mjData (qpos, qvel, ctrl, sensordata, xpos, xquat, ...).
 #
 #   lib = MuJoCo::Lib.open                    # vendor/ or MUJOCO_LIB; checks the version
@@ -41,7 +41,10 @@ module MuJoCo
       mj_resetData: [[P, P], V],
       mj_step: [[P, P], V],
       mj_forward: [[P, P], V],
-      mj_name2id: [[P, I, P], I]
+      mj_name2id: [[P, I, P], I],
+      mj_kinematics: [[P, P], V],
+      mj_comPos: [[P, P], V],
+      mj_jacSite: [[P, P, P, P, I], V]
     }.freeze
 
     attr_reader :path, :version
@@ -213,6 +216,24 @@ module MuJoCo
     def reset
       @lib.call(:mj_resetData, @model.addr, @addr)
       forward
+    end
+
+    # The positions of bodies and sites and what the Jacobians need, from
+    # qpos: the part of mj_forward without collisions and forces.
+    def place
+      @lib.call(:mj_kinematics, @model.addr, @addr)
+      @lib.call(:mj_comPos, @model.addr, @addr)
+      self
+    end
+
+    # mj_jacSite, after place, forward or step: how a site moves and turns
+    # with each degree of freedom. Six rows of nv values: x, y, z (m/s) and
+    # the turning about x, y, z (rad/s) per unit of qvel.
+    def jac_site(site)
+      nv = @model.nv
+      @jac ||= Fiddle::Pointer.malloc(8 * 6 * nv, Fiddle::RUBY_FREE)
+      @lib.call(:mj_jacSite, @model.addr, @addr, @jac, @jac + 8 * 3 * nv, site)
+      @jac[0, 8 * 6 * nv].unpack("E*").each_slice(nv).to_a
     end
 
     def time = scalar(:time)

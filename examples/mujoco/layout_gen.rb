@@ -37,7 +37,7 @@ FIELDS = [
   ["mjData", "sensordata", :num_ptr],
   ["mjData", "xpos", :num_ptr], ["mjData", "xquat", :num_ptr],
   ["mjData", "geom_xpos", :num_ptr], ["mjData", "geom_xmat", :num_ptr],
-  ["mjData", "site_xpos", :num_ptr]
+  ["mjData", "site_xpos", :num_ptr], ["mjData", "site_xmat", :num_ptr]
 ].freeze
 
 # The C type each kind must be: checked by the compiler, so a field whose

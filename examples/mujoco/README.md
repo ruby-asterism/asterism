@@ -93,6 +93,7 @@ and recordings (paths such as `pose.x`, `odom.yaw_deg`, `speed.wheels[0]`).
 - `Fiddle.dlopen` on `libmujoco.so` and one `Fiddle::Function` per C
   function used: `mj_version`, `mj_versionString`, `mj_loadXML`,
   `mj_makeData`, `mj_step`, `mj_forward`, `mj_resetData`, `mj_name2id`,
+  `mj_kinematics`, `mj_comPos`, `mj_jacSite`,
   `mj_deleteData`, `mj_deleteModel`.
 - `mjModel` and `mjData` are not described to Fiddle field by field. The
   wrapper reads, at byte offsets, the size fields (`nq`, `nv`, `nu`,
