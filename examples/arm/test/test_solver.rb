@@ -91,11 +91,21 @@ class TestSolver < Minitest::Test
     assert_match(/stretched/, no_way([{ "pos" => [0.2, 0, 0.1], "straight" => true }]).message)
   end
 
-  # What is too near at the start does not lock the arm in, for that goal only.
+  CUP = { "name" => "cup", "size" => [0.05] * 3, "pos" => [0.1, 0, 0.1] }.freeze
+  GOALS = [{ "angles" => [30, 0, 0, 0, 0, 0] }, { "angles" => [40, 0, 0, 0, 0, 0], "touch" => [%w[fingers cup]] }].freeze
+
+  # What is too near at the start: first a little away from it, then as ever.
   def test_near_at_the_start
-    cup = { "name" => "cup", "size" => [0.05] * 3, "pos" => [0.1, 0, 0.1] }
     @p.walls = { [0] * 6 => [%w[cup gripper]] }
-    @s.solve(UP, [{ "angles" => [30, 0, 0, 0, 0, 0] }, { "angles" => [40, 0, 0, 0, 0, 0], "touch" => [%w[fingers cup]] }], things: [cup])
+    ways = @s.solve(UP, GOALS, things: [CUP])
+    assert_equal [[], [%w[cup fingers]]], @p.shown.map(&:last)
+    assert_operator ways[0]["motion"][1]["angles"].drop(1).map(&:abs).max, :>, 0
+  end
+
+  # Too near all around, as something that is held: it may stay so.
+  def test_near_all_around
+    @p.walls = Hash.new { |_, a| [%w[cup gripper]] - @p.shown.last.last if a[0] < 20 }
+    @s.solve(UP, GOALS, things: [CUP])
     assert_equal [[], [%w[cup gripper]], [%w[cup fingers]]], @p.shown.map(&:last)
   end
 end

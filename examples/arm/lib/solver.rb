@@ -29,7 +29,11 @@ module Arm
 
     KEEP = 4            # ways followed at once
     LOOKED = 12         # postures of a goal looked at for one that touches nothing
+    MORE = 60           # turns of the hand tried besides, when it may be turned any way and those tried are not enough
+    REACH = 0.44        # m from the shoulder, no posture comes farther
+    SHOULDER = [0.0, 0.0, 0.1566].freeze
     SEARCH = 0.5        # s for one way round things
+    ASIDE = [2.0, 5.0, 10.0].freeze # degrees a joint may turn to come away from something
     SAME = 1.0          # degrees: two postures nearer than this are one
     # Bent, the fingers down (joint 1 towards the goal): a second place to look for a posture from.
     BENT = [17.97, -15.19, -82.25, 7.44, 0.0, 17.97].freeze
@@ -81,17 +85,37 @@ module Arm
       found = []
       trails.each do |trail|
         at = trail.points.last
+        show(at, goal["touch"])
+        out = @planner.close(at).empty? ? [] : [away(at)]
         near = targets.sort_by { |a| long(at, a) }
-        near.each do |to|
+        near.cycle.first([near.size, KEEP].max).each do |to| # another time another way round
           break if found.size >= 2 * KEEP
-
-          show(at, goal["touch"], near: true)
-          way = Pace.far(at, to) < 0.01 ? [to] : @planner.way(at, to, SEARCH)
-          found << led(trail, way) if way
+          next found << led(trail, [to]) if Pace.far(at, to) < 0.01
+          # Nothing near is free: as when something is held, or the hand is boxed in.
+          if out == [nil]
+            show(at, goal["touch"], near: true)
+            out = []
+          end
+          way = @planner.way(out.last || at, to, SEARCH) or next
+          found << led(trail, out + way)
+          out = [away(at)] if out.any?
         end
       end
+      found = found.sort_by(&:long).slice_when { |a, b| b.long - a.long > 0.1 }.map(&:first)
       why ||= "no way there was found round what is in between"
       [found, why]
+    end
+
+    # A posture beside one where something is too near, from which a way can be
+    # looked for; nil: none. What lies between the two the rehearsal looks at.
+    def away(at)
+      ASIDE.each do |far|
+        20.times do
+          a = at.map { |x| x + (2 * rand - 1) * far }
+          return a if Body::JOINTS.zip(a).all? { |(_, lo, hi), x| x.between?(lo, hi) } && @planner.close(a).empty?
+        end
+      end
+      nil
     end
 
     def led(trail, way)
@@ -129,23 +153,50 @@ module Arm
 
     # Postures with the hand at the goal that touch nothing.
     def postures(trails, goal)
-      found = []
+      far = Math.sqrt(goal["pos"].zip(SHOULDER).sum { |a, b| (a - b)**2 })
+      return [[], TOO_FAR] if far > REACH
+
       seeds = [trails[0].points.last, [Math.atan2(goal["pos"][1], goal["pos"][0]) * DEG + BENT[0], *BENT.drop(1)]]
       seeds[1][0] -= 360.0 if seeds[1][0] > 180.0
-      turns(trails, goal).product(seeds) do |turn, seed|
-        a = @planner.reach([goal["pos"], turn], seed)
-        found << a if a && Body::JOINTS.zip(a).all? { |(_, lo, hi), x| x.between?(lo, hi) } && found.none? { |b| Pace.far(a, b) < SAME }
-      end
-      return [[], "the hand does not reach that far#{' turned like this' if goal['fingers']}"] if found.empty?
-
+      found = turns(trails, goal).product(seeds).filter_map { |turn, seed| reach(goal["pos"], turn, seed) }
+      found = found.each_with_object([]) { |a, list| list << a if list.none? { |b| Pace.far(a, b) < SAME } }
       met = Hash.new(0)
-      free = found.sort_by { |a| trails.map { |t| long(t.points.last, a) }.min }.first(LOOKED).select do |a|
-        close = @planner.close(a)
-        close.each { |pair| met[pair] += 1 }
-        close.empty?
+      free = found.sort_by { |a| trails.map { |t| long(t.points.last, a) }.min }.first(LOOKED).select { |a| free?(a, met) }
+      unless goal["fingers"]
+        MORE.times do |i|
+          break if free.size >= KEEP / 2
+
+          a = reach(goal["pos"], anyhow, seeds[i % 2]) or next
+          met[:reached] += 1
+          free << a if free?(a, met)
+        end
       end
-      often = met.sort_by { |pair, n| [-n, pair] }.map(&:first)
-      [free.first(KEEP), free.empty? ? "there #{names(often)} come too near each other" : nil]
+      return [free.first(KEEP), nil] if free.any?
+      return [[], goal["fingers"] ? "#{TOO_FAR} turned like this" : TOO_FAR] if found.empty? && met.empty?
+
+      often = met.except(:reached).sort_by { |pair, n| [-n, pair] }.map(&:first)
+      [[], "there #{names(often)} come too near each other"]
+    end
+
+    TOO_FAR = "the hand does not reach that far"
+
+    def reach(pos, turn, near)
+      a = @planner.reach([pos, turn], near)
+      a if a && Body::JOINTS.zip(a).all? { |(_, lo, hi), x| x.between?(lo, hi) }
+    end
+
+    # met: counts what is too near.
+    def free?(angles, met)
+      close = @planner.close(angles)
+      close.each { |pair| met[pair] += 1 }
+      close.empty?
+    end
+
+    # A unit quaternion, every turn as likely as any other.
+    def anyhow
+      a, b, c = Array.new(3) { rand }
+      [Math.sqrt(1 - a) * Math.sin(2 * Math::PI * b), Math.sqrt(1 - a) * Math.cos(2 * Math::PI * b),
+       Math.sqrt(a) * Math.sin(2 * Math::PI * c), Math.sqrt(a) * Math.cos(2 * Math::PI * c)]
     end
 
     # The hand's turns to try, as quaternions.
