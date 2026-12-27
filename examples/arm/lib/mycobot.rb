@@ -106,7 +106,7 @@ module MyCobot
     SILENCE = 1.0   # s without any answer: the arm is not there
     RETRY = 2.0     # s between attempts to open the line
 
-    attr_reader :angles, :gripper, :reading
+    attr_reader :angles, :gripper, :reading, :gripper_reading
 
     # address: ["host", port] or a serial device's path
     def initialize(address, baud: 1_000_000, log: ->(_) {})
@@ -115,6 +115,7 @@ module MyCobot
       @log = log
       @io = nil
       @reading = 0
+      @gripper_reading = 0
       @angles = @gripper = @error = @powered = nil
       @released = false
       @opened = false
@@ -213,7 +214,10 @@ module MyCobot
         @reading += 1
       when GET_GRIPPER
         g = MyCobot.value(data) or return
-        @gripper = g.to_f if g.between?(0, 100)
+        if g.between?(0, 100)
+          @gripper = g.to_f
+          @gripper_reading += 1
+        end
       when GET_ERROR
         e = MyCobot.value(data) or return
         @error = e.zero? ? nil : error_text(e & 0xFF)

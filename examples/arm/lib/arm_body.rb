@@ -11,6 +11,7 @@
 #   angles, gripper      the last readings: six degrees, 0 (closed) to 100
 #                        (open); nil before the first
 #   reading              a number that grows with each new reading of the angles
+#   gripper_reading      the same for the gripper
 #   power                true / false (the servos hold / are released), nil: not known
 #   error                what the arm itself reports (a String), or nil
 #   move(angles, speed)  go there; the way between is the drive's
@@ -64,7 +65,7 @@ module Arm
     CLEARANCE = 0.005     # m: nothing of the arm goes lower over the desk
     PATH_STEP = 3.0       # degrees between the points checked on the way
     GRIP_TOLERANCE = 2.0  # of 100
-    GRIP_STILL = 0.5      # s without a change: the fingers are at rest (on something)
+    GRIP_STILL = 0.5      # s between readings without a change: the fingers are at rest (on something)
 
     attr_reader :max_speed
 
@@ -230,7 +231,7 @@ module Arm
       end
       @number += 1
       @job = { id: @number, kind: kind, target: target, speed: speed, status: "running", why: nil,
-               reading: @drive.reading, near: 0 }
+               reading: kind == "grip" ? @drive.gripper_reading : @drive.reading, near: 0 }
       @log.call("job #{@number}: #{kind} #{target.inspect} at #{speed}")
     end
 
@@ -265,8 +266,13 @@ module Arm
       @job[:near] >= 2
     end
 
-    # At the value, or at rest before it (the fingers hold something).
+    # At the value, or at rest before it (the fingers hold something). Only
+    # readings taken after the start count: a value that stays because the
+    # answers are lost is not a gripper at rest.
     def gripped?(now)
+      return false if @drive.gripper_reading == @job[:reading]
+
+      @job[:reading] = @drive.gripper_reading
       g = @drive.gripper
       return false if g.nil?
 
@@ -282,7 +288,7 @@ module Arm
     def off = @job[:target].zip(@drive.angles).map { |a, b| (a - b).abs }
 
     def late
-      return "the gripper keeps moving" if @job[:kind] == "grip"
+      return "the gripper did not come to rest in time" if @job[:kind] == "grip"
 
       i = off.each_with_index.max[1]
       format("did not arrive in time: %s is %.1f degrees away", JOINTS[i][0], off[i])

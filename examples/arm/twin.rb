@@ -25,6 +25,7 @@ class TwinDrive
   DEG = 180.0 / Math::PI
 
   attr_reader :reading, :angles, :gripper
+  alias gripper_reading reading # both are read at once
 
   def initialize(path, mount: "parallel")
     @lib = MuJoCo::Lib.open

@@ -5,13 +5,14 @@ require_relative "../lib/arm_body"
 
 class TestArmBody < Minitest::Test
   class Drive
-    attr_accessor :angles, :gripper, :reading, :problem, :error, :power, :features
+    attr_accessor :angles, :gripper, :reading, :gripper_reading, :problem, :error, :power, :features
     attr_reader :calls
 
     def initialize
       @angles = [0.0] * 6
       @gripper = 0.0
       @reading = 0
+      @gripper_reading = 0
       @power = true
       @features = %w[move grip stop free]
       @calls = []
@@ -22,6 +23,11 @@ class TestArmBody < Minitest::Test
     def grip(value, speed) = @calls << [:grip, value, speed]
     def halt(gripper) = @calls << [:halt, gripper]
     def free(on) = @calls << [:free, on]
+
+    def read_gripper(value)
+      @gripper = value
+      @gripper_reading += 1
+    end
 
     def read(angles)
       @angles = angles
@@ -137,12 +143,32 @@ class TestArmBody < Minitest::Test
   def test_grip_on_something
     @b.grip(20)
     [[1.0, 60.0], [1.2, 53.0], [1.4, 53.1], [1.6, 53.0]].each do |t, g|
-      @d.gripper = g
+      @d.read_gripper(g)
       @b.tick(t)
     end
     assert_equal "running", status
+    @d.read_gripper(53.0)
     @b.tick(1.8)
     assert_equal "done", status
+  end
+
+  def test_lost_gripper_answers_are_not_rest
+    @b.grip(100)
+    @d.read_gripper(29.0)
+    @b.tick(1.0)
+    [1.3, 1.6, 2.5].each { |t| @b.tick(t) } # no answer came
+    assert_equal "running", status
+    @d.read_gripper(100.0)
+    @b.tick(2.6)
+    assert_equal "done", status
+  end
+
+  def test_a_gripper_that_never_answers_again
+    @b.grip(100)
+    @b.tick(1.0)
+    @b.tick(12.0)
+    assert_equal "failed", status
+    assert_match(/gripper/, @b.state["job"]["why"])
   end
 
   def test_too_late
