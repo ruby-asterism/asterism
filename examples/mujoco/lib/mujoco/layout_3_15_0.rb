@@ -38,7 +38,8 @@ module MuJoCo
       xpos:          [160840, :num_ptr],
       xquat:         [160848, :num_ptr],
       geom_xpos:     [160896, :num_ptr],
-      geom_xmat:     [160904, :num_ptr]
+      geom_xmat:     [160904, :num_ptr],
+      site_xpos:     [160912, :num_ptr]
     }.freeze
     OBJ = { body: 1, joint: 3, geom: 5, site: 6, actuator: 19, sensor: 20 }.freeze
     JNT = { free: 0, ball: 1, slide: 2, hinge: 3 }.freeze

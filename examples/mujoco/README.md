@@ -100,7 +100,7 @@ and recordings (paths such as `pose.x`, `odom.yaw_deg`, `speed.wheels[0]`).
   and the array pointers it needs (`jnt_type`, `jnt_qposadr`, `jnt_dofadr`,
   `geom_type`, `geom_size`, `sensor_dim`, `sensor_adr` of the model;
   `time`, `qpos`, `qvel`, `ctrl`, `sensordata`, `xpos`, `xquat`,
-  `geom_xpos`, `geom_xmat` of the data), then the values in the arrays.
+  `geom_xpos`, `geom_xmat`, `site_xpos` of the data), then the values in the arrays.
 - **The offsets come from the release's own headers.** `layout_gen.rb`
   compiles a small C program against `vendor/mujoco-<tag>/include` that
   prints `offsetof()` of each field (and has the compiler check each
