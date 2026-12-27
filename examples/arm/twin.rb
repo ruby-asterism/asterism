@@ -20,8 +20,12 @@ class TwinDrive
   OPEN = 0.15
   # The gripper's six hinges and which way each turns with the motor's.
   LINKAGE = { "gripper" => 1, "left2" => 1, "left1" => -1, "right3" => -1, "right2" => -1, "right1" => 1 }.freeze
+  FOLLOW_LAG = 0.03   # s: a followed target is approached by a share of the way, which rounds its steps off
+  SERVO_LAG = 0.06    # s: (kv + damping) / kp of model/arm.xml's joints. While following, the servos are told
+                      # this much ahead, or the arm would come behind and run on after the last target
   GRIP_FULL = 200.0   # gripper units per second at speed 100 (provisional)
   JOINTS = %w[joint1 joint2 joint3 joint4 joint5 joint6].freeze
+  STILL = ([0.0] * 6).freeze
   DEG = 180.0 / Math::PI
 
   attr_reader :reading, :angles, :gripper
@@ -44,7 +48,7 @@ class TwinDrive
   end
 
   def kind = "twin"
-  def features = %w[move grip stop]
+  def features = %w[move grip stop follow]
   def problem = nil
   def error = nil
   def power = true
@@ -57,6 +61,7 @@ class TwinDrive
     @linkage.each { |i, way| @data.write(:qpos, i, way * CLOSED) }
     @data.forward
     @way = nil
+    @chase = nil
     @at = [0.0] * 6      # where the servos are told to be, degrees
     @grip_at = 0.0
     @grip_to = 0.0
@@ -69,7 +74,13 @@ class TwinDrive
   def move(angles, speed)
     far = angles.zip(@at).map { |a, b| (a - b).abs }.max
     seconds = 1.5 * far / (Arm::FULL_SPEED * speed / 100.0)
+    @chase = nil
     @way = { from: @at, to: angles, seconds: [seconds, 0.1].max, t: 0.0 }
+  end
+
+  def follow(angles, speed)
+    @way = nil
+    @chase = { to: angles, step: Arm::FULL_SPEED * speed / 100.0 * STEPS * @model.timestep }
   end
 
   def grip(value, speed)
@@ -79,6 +90,7 @@ class TwinDrive
 
   def halt(gripper)
     @way = nil
+    @chase = nil
     @grip_to = @grip_at = @gripper if gripper
   end
 
@@ -92,8 +104,9 @@ class TwinDrive
       @at = @way[:from].zip(@way[:to]).map { |a, b| a + (b - a) * s }
       @way = nil if s >= 1.0
     end
+    lead = @chase ? chase(dt) : STILL
     @grip_at += (@grip_to - @grip_at).clamp(-@grip_step, @grip_step)
-    @at.each_with_index { |a, i| @data.write(:ctrl, @act[i], a / DEG) }
+    @at.each_with_index { |a, i| @data.write(:ctrl, @act[i], (a + lead[i]) / DEG) }
     @data.write(:ctrl, @grip_act, CLOSED + (OPEN - CLOSED) * @grip_at / 100.0)
     @data.step(STEPS)
     @steps += STEPS
@@ -121,6 +134,16 @@ class TwinDrive
     pos, quat = Arm::Kinematics.mount(mount)
     pos.each_with_index { |v, i| @model.write(:body_pos, 3 * body + i, v) }
     quat.each_with_index { |v, i| @model.write(:body_quat, 4 * body + i, v) }
+  end
+
+  # Towards the followed target; the joints keep their proportions when the
+  # fastest one is held to its limit. Returns how far ahead the servos are told.
+  def chase(dt)
+    way = @chase[:to].zip(@at).map { |a, b| (a - b) * (1.0 - Math.exp(-dt / FOLLOW_LAG)) }
+    far = way.map(&:abs).max
+    way.map! { |d| d * @chase[:step] / far } if far > @chase[:step]
+    @at = @at.zip(way).map { |a, d| a + d }
+    way.map { |d| d / dt * SERVO_LAG }
   end
 
   def read
@@ -158,7 +181,7 @@ end.parse!
 
 drive = TwinDrive.new(File.expand_path("model/scene.xml", __dir__), mount: opt[:mount])
 body = Arm::Body.new(drive, kinematics: Arm::Kinematics.new(mount: opt[:mount]), max_speed: opt[:max_speed], log: Arm.method(:log))
-node = Arm::Node.new(opt[:router], opt[:node], body)
+node = Arm::Node.new(opt[:router], opt[:node], body, state_hz: 50.0) # for a smooth picture in view.rb
 node.net.expose("world", World.new(drive, body), methods: { reset: 0, objects: 0 })
 things = node.net.publish("world", desc: "the things on the desk (the simulation only)")
 

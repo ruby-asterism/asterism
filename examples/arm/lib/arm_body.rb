@@ -16,6 +16,9 @@
 #   error                what the arm itself reports (a String), or nil
 #   move(angles, speed)  go there; the way between is the drive's
 #   grip(value, speed)
+#   follow(angles, speed)  go towards there from where it is, no joint faster
+#                        than speed; called again and again without a halt
+#                        between. Only with "follow" among the features
 #   halt(gripper)        stop where it is now; the fingers too when gripper is true
 #   free(on)             release the servos / hold again
 #
@@ -34,6 +37,8 @@ module Arm
   class NotReady < Error; end
   # This body has no such function.
   class NotSupported < Error; end
+  # follow was called for a job that has ended (stop, move, too long a pause).
+  class NotFollowing < Error; end
 
   # Degrees per second of the fastest joint at speed 100, for the twin, the
   # stand-in arm and the time a job may take. A provisional value: the real
@@ -57,6 +62,8 @@ module Arm
     METHODS = {
       move: { args: %w[angles], doc: "Moves the six joints to angles (degrees); speed: 1 to 100. Returns the job's number." },
       grip: { args: %w[value], doc: "Opens or closes the gripper: 0 closed, 100 open; speed: 1 to 100. Returns the job's number." },
+      follow: { args: %w[angles], doc: "Follows a target that keeps changing: the first call returns a job's number, the next " \
+                                       "ones give it as job:. Ends 0.3 s after the last call. Only with \"follow\" in info's features." },
       stop: { args: [], doc: "Stops the motion where it is." },
       free: { args: %w[on], doc: "true releases the servos (the arm falls), false holds again. The real arm only." },
       state: { args: [], doc: "The angles, the gripper, the job, the power and the error." },
@@ -66,6 +73,7 @@ module Arm
     PATH_STEP = 3.0       # degrees between the points checked on the way
     STILL = 0.5           # s without a turn: the arm is at rest. Longer than the real arm takes to begin (0.3 s)
     STILL_TURN = 0.3      # degrees that are no turn
+    FOLLOW_PAUSE = 0.3    # s without a new target: the arm stops following
     GRIP_TOLERANCE = 2.0  # of 100
     GRIP_STILL = 0.5      # s between readings without a change: the fingers are at rest (on something)
     GRIP_BEGIN = 2.0      # s given to fingers that have not moved: those that press on something begin late
@@ -82,6 +90,7 @@ module Arm
       @log = log
       @number = 0
       @job = nil
+      @follow = nil
     end
 
     # ------------------------------------------------------------ the calls
@@ -112,9 +121,29 @@ module Arm
       @job[:id]
     end
 
+    # A target that keeps changing (a hand steered by a person): the arm goes
+    # towards the newest one and does not halt between them. The first call
+    # begins and returns a number; the next ones give it as job:, so that a
+    # target still on its way cannot start the arm again after a stop.
+    # Without a new target for FOLLOW_PAUSE it stops. It ends a move; the
+    # gripper goes on, and grip may be called meanwhile.
+    def follow(angles, job: nil)
+      raise NotSupported, "the #{@drive.kind} arm cannot follow a target" unless @drive.features.include?("follow")
+      raise NotFollowing, "job #{job.inspect[0, 40]} #{follow_end(job)}" if job && !(following? && @follow[:id] == job)
+
+      angles = check_angles(angles)
+      ready!
+      check_height(angles)
+      begin_follow unless job
+      @drive.follow(angles, @max_speed.to_f)
+      @follow[:fresh] = true
+      @follow[:id]
+    end
+
     def stop
       gripping = running? && @job[:kind] == "grip"
       finish("stopped") if running?
+      end_follow("stopped", "stop was called") if following?
       @drive.halt(gripping)
       true
     end
@@ -132,7 +161,8 @@ module Arm
     def state
       a = @drive.angles
       g = @drive.gripper
-      { "angles" => a&.map { |x| x.round(2) }, "gripper" => g&.round(1), "job" => job, "power" => @drive.power,
+      { "angles" => a&.map { |x| x.round(2) }, "gripper" => g&.round(1), "job" => job, "follow" => follow_state,
+        "power" => @drive.power,
         "error" => @drive.error || @drive.problem }
     end
 
@@ -145,6 +175,7 @@ module Arm
 
     # Looks at the running job; now: monotonic seconds. Call it often.
     def tick(now)
+      watch_follow(now) if following?
       return unless running?
 
       why = @drive.problem || @drive.error
@@ -163,6 +194,7 @@ module Arm
       @log.call("halt: #{why}")
       gripping = running? && @job[:kind] == "grip"
       finish("stopped", why) if running?
+      end_follow("stopped", why) if following?
       @drive.halt(gripping)
     rescue NotReady => e
       @log.call(e.message)
@@ -228,10 +260,16 @@ module Arm
     def running? = @job && @job[:status] == "running"
 
     def start(kind, target, speed)
+      if kind == "move" && following?
+        end_follow("canceled", "a move was called")
+        @drive.halt(false)
+      end
       if running?
         gripping = @job[:kind] == "grip"
         finish("canceled")
-        @drive.halt(gripping)
+        # The drive halts the arm and the fingers together: not while the arm
+        # follows. The new grip takes the old one's place without it.
+        @drive.halt(gripping) unless following?
       end
       @number += 1
       @job = { id: @number, kind: kind, target: target, speed: speed, status: "running", why: nil,
@@ -248,6 +286,7 @@ module Arm
     def fail_job(why)
       gripping = @job[:kind] == "grip"
       finish("failed", why)
+      end_follow("stopped", why) if following?
       @drive.halt(gripping)
     rescue NotReady
       nil # the link is gone: the bridge stops the arm
@@ -258,6 +297,54 @@ module Arm
 
       { "id" => @job[:id], "kind" => @job[:kind], "target" => @job[:target], "speed" => @job[:speed],
         "status" => @job[:status], "done" => !running?, "why" => @job[:why] }
+    end
+
+    # ------------------------------------------------------------ following
+
+    def following? = @follow && @follow[:status] == "running"
+
+    def begin_follow
+      if running? && @job[:kind] == "move"
+        finish("canceled")
+        @drive.halt(false)
+      end
+      end_follow("canceled", "another follow began") if following?
+      @number += 1
+      @follow = { id: @number, status: "running", why: nil, last: nil }
+      @log.call("job #{@number}: follow")
+    end
+
+    def end_follow(status, why)
+      @follow[:status] = status
+      @follow[:why] = why
+      @log.call("job #{@follow[:id]}: #{status} (#{why})")
+    end
+
+    def watch_follow(now)
+      why = @drive.problem || @drive.error
+      if @follow[:fresh] || @follow[:last].nil?
+        @follow[:last] = now
+        @follow[:fresh] = false
+      end
+      why ||= "no new target for #{FOLLOW_PAUSE} s" if now - @follow[:last] > FOLLOW_PAUSE
+      return unless why
+
+      end_follow("stopped", why)
+      @drive.halt(false)
+    rescue NotReady
+      nil # the link is gone: the bridge stops the arm
+    end
+
+    def follow_end(id)
+      return "is not a job that follows" unless @follow && @follow[:id] == id
+
+      "has ended: #{@follow[:why]}"
+    end
+
+    def follow_state
+      return nil unless @follow
+
+      { "id" => @follow[:id], "status" => @follow[:status], "done" => !following?, "why" => @follow[:why] }
     end
 
     # Arrived: at rest near the target. Near alone is not enough: an arm that

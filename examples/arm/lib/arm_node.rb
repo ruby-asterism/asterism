@@ -1,5 +1,5 @@
 # Puts a body (lib/arm_body.rb) on the Asterism network: the object
-# "<node>/arm/body" and the state 10 times a second on the topic
+# "<node>/arm/body" and the state (state_hz times a second) on the topic
 # asterism/<node>/arm/state. Shared by twin.rb and real.rb; the caller runs
 # the loop and calls poll.
 $LOAD_PATH.unshift(File.expand_path("../../../lib", __dir__),
@@ -9,10 +9,10 @@ require_relative "arm_body"
 
 module Arm
   class Node
-    STATE_HZ = 10.0
     attr_reader :net
 
-    def initialize(router, node, body)
+    def initialize(router, node, body, state_hz: 10.0)
+      @period = 1.0 / state_hz
       @body = body
       @net = Asterism.connect(router, node: node, app: "arm")
       @net.expose("body", body, doc: "A myCobot 280 arm, simulated or real: see info.", methods: Body::METHODS)
@@ -34,7 +34,7 @@ module Arm
       @body.tick(now)
       if ok && now >= @next_state
         @topic.put(@body.state) unless away
-        @next_state = [@next_state + 1.0 / STATE_HZ, now].max
+        @next_state = [@next_state + @period, now].max
       end
       ok
     end

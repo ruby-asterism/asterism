@@ -21,6 +21,7 @@ class TestArmBody < Minitest::Test
     def kind = "test"
     def move(angles, speed) = @calls << [:move, angles, speed]
     def grip(value, speed) = @calls << [:grip, value, speed]
+    def follow(angles, speed) = @calls << [:follow, angles, speed]
     def halt(gripper) = @calls << [:halt, gripper]
     def free(on) = @calls << [:free, on]
 
@@ -233,6 +234,96 @@ class TestArmBody < Minitest::Test
     @b.halt("no router")
     assert_equal %w[stopped] + ["no router"], @b.state["job"].values_at("status", "why")
     assert_equal [:halt, false], @d.calls.last
+  end
+
+  def following
+    @d.features = %w[move grip stop follow]
+    @b.follow(A)
+  end
+
+  def follow_state = @b.state["follow"].values_at("status", "why")
+
+  def test_follow_goes_on_without_a_halt
+    assert_nil @b.state["follow"]
+    id = following
+    assert_equal id, @b.follow([11.0, 0, 0, 0, 0, 0], job: id)
+    assert_equal [[:follow, A, 40.0], [:follow, [11.0, 0.0, 0.0, 0.0, 0.0, 0.0], 40.0]], @d.calls
+    assert_equal ["running", nil], follow_state
+    assert_equal "none", status
+  end
+
+  def test_follow_is_not_for_every_arm
+    @d.features = %w[move grip stop free]
+    assert_raises(Arm::NotSupported) { @b.follow(A) }
+  end
+
+  def test_follow_ends_when_no_target_comes
+    id = following
+    @b.tick(1.0)
+    @b.tick(1.25)
+    @b.follow(A, job: id)
+    @b.tick(1.3)
+    @b.tick(1.55)
+    assert_equal ["running", nil], follow_state
+    @b.tick(1.65)
+    assert_equal ["stopped", "no new target for 0.3 s"], follow_state
+    assert_equal [:halt, false], @d.calls.last
+    e = assert_raises(Arm::NotFollowing) { @b.follow(A, job: id) }
+    assert_includes e.message, "no new target"
+  end
+
+  def test_a_late_target_does_not_start_the_arm_after_a_stop
+    id = following
+    @b.stop
+    n = @d.calls.size
+    assert_raises(Arm::NotFollowing) { @b.follow(A, job: id) }
+    assert_raises(Arm::NotFollowing) { @b.follow(A, job: 99) }
+    assert_equal n, @d.calls.size
+    assert_equal id + 1, @b.follow(A)
+  end
+
+  def test_follow_checks_its_targets
+    id = following
+    assert_raises(Arm::OutOfRange) { @b.follow([999, 0, 0, 0, 0, 0], job: id) }
+    assert_raises(Arm::TooLow) { @b.follow([0, -119, -40, 0, 0, 0], job: id) }
+    assert_raises(Arm::BadRequest) { @b.follow([0] * 5, job: id) }
+    assert_equal 1, @d.calls.size
+    assert_equal "running", follow_state[0]
+  end
+
+  def test_follow_and_the_gripper
+    id = following
+    @b.grip(50)
+    @b.grip(20) # takes the place of the first without a halt, which would stop the arm
+    @b.follow(A, job: id)
+    assert_equal %i[follow grip grip follow], @d.calls.map(&:first)
+    assert_equal %w[running running], [status, follow_state[0]]
+    @b.follow(A) # another follow leaves the grip too
+    assert_equal "running", status
+    @b.stop
+    assert_equal %w[stopped stopped], [status, follow_state[0]]
+    assert_equal [:halt, true], @d.calls.last
+  end
+
+  def test_follow_and_move_end_each_other
+    @d.features = %w[move grip stop follow]
+    @b.move(A)
+    id = @b.follow(A)
+    assert_equal "canceled", status
+    @b.move(A)
+    assert_equal ["canceled", "a move was called"], follow_state
+    assert_equal %i[move halt follow halt move], @d.calls.map(&:first)
+    assert_raises(Arm::NotFollowing) { @b.follow(A, job: id) }
+  end
+
+  def test_follow_and_the_router_gone
+    following
+    @b.halt("no router")
+    assert_equal ["stopped", "no router"], follow_state
+    @b.follow(A)
+    @d.problem = "gone"
+    @b.tick(1.0)
+    assert_equal %w[stopped gone], follow_state
   end
 
   def test_free
