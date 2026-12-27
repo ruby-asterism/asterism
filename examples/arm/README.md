@@ -152,11 +152,6 @@ ruby examples/arm/script.rb --router tcp/127.0.0.1:7447 --arm desk --speed 10
 - The maker's examples use `/dev/ttyTHS1` at 1000000 baud. An arm on USB (a
   CH340) answered on `/dev/ttyUSB0` at 1000000; try `--baud 115200` if nothing
   answers.
-- Seen on that arm, with joint 4 alone, at speeds 10 and 30: it comes to rest
-  1 to 2 degrees from the target. So a move is done when the arm is at rest
-  within 3 degrees (`--tolerance`).
-- With joint 4 at -147 degrees, outside its range of 145, the arm ignored a
-  move of all joints and reported no error. Turn such a joint back first.
 - Starting `real.rb` only reads. It sends nothing that moves the arm or
   switches its servos until somebody calls.
 
@@ -188,6 +183,19 @@ stop the arm when `real.rb` crashes.
 - Begin with one joint, 5 degrees, `speed: 10`, and see that it turns the way
   the twin does, then `stop` in the middle of a slow move, then the script
   without the box and with the postures corrected for your gripper.
+
+### What was seen on a real arm
+
+One arm on USB, at 1000000 baud, joint by joint:
+
+- **It drops, with no answer and no error, a frame that comes while it is busy
+  with the one before.** A question sent within 5 ms of another was lost each
+  time; the answer to a question takes 28 to 37 ms; 30 ms after a stop 18 of 20
+  questions were lost, after 40 ms none. This goes for a move and a stop too.
+  So `lib/mycobot.rb` sends a command only after the question before it is
+  answered, waits 60 ms after each command, and tells a stop three times.
+- It comes to rest 1 to 2 degrees from the target (joint 4, speeds 10 and 30).
+  So a move is done when the arm is at rest within 3 degrees (`--tolerance`).
 
 ### Without an arm
 

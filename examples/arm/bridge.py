@@ -49,12 +49,14 @@ def whole_frames(buf):
 
 
 def stop_arm(port, why):
+    # The arm drops a frame that comes while it is busy with the one before:
+    # the first of these may be lost, the others come after a pause.
     log("stop: %s" % why)
     try:
         for _ in range(3):
             port.write(STOP)
             port.flush()
-            time.sleep(0.03)
+            time.sleep(0.06)
     except OSError as e:  # serial.SerialException is one
         log("THE STOP DID NOT GO OUT, the serial port failed: %s" % e)
         sys.exit(1)

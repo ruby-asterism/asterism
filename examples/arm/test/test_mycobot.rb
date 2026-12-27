@@ -85,7 +85,8 @@ class TestMyCobot < Minitest::Test
 
       @parser.feed(bytes).each do |command, data|
         @got << command
-        @drive.far.write(@arm.answer(command, data)) if answering
+        out = @arm.answer(command, data) if answering
+        @drive.far.write(out) if out
       end
     end
   end
@@ -118,8 +119,42 @@ class TestMyCobot < Minitest::Test
     @drive.free(true)
     assert_equal false, @drive.power
     @drive.free(false)
-    advance(0.1)
+    advance(0.3)
     assert_equal [M::RELEASE_ALL_SERVOS, M::FOCUS_SERVO], @got & [M::RELEASE_ALL_SERVOS, M::FOCUS_SERVO]
     assert_equal true, @drive.power
+  end
+
+  # Whatever the moment of the call, no command comes while the arm is busy.
+  def test_no_command_is_lost
+    advance(0.5)
+    12.times do |i|
+      @got.clear
+      @drive.halt(false)
+      @drive.move([i + 1.0, 0, 0, 0, 0, 0], 40)
+      advance(0.6 + i * 0.01)
+      told = @got.select { |c| [M::STOP, M::SEND_ANGLES].include?(c) }
+      assert_equal [M::STOP] * M::Drive::STOPS + [M::SEND_ANGLES], told
+      assert_in_delta i + 1.0, @arm.angles[0], 0.01
+    end
+    assert_equal 0, @arm.lost
+  end
+
+  def test_a_stop_drops_what_was_not_sent
+    advance(0.5)
+    @got.clear
+    @drive.move([50, 0, 0, 0, 0, 0], 10)
+    @drive.halt(false)
+    advance(0.5)
+    refute_includes @got, M::SEND_ANGLES
+    assert_equal M::Drive::STOPS, @got.count(M::STOP)
+  end
+
+  def test_the_stop_goes_out_before_the_line_is_closed
+    @t = Arm.monotonic - 0.6 # close goes by the real clock
+    advance(0.5)
+    @drive.halt(false)
+    @drive.close
+    bytes = @drive.far.read
+    assert_equal M::Drive::STOPS, bytes.scan(M.frame(M::STOP)).size
   end
 end

@@ -6,7 +6,8 @@
 #                                                            # prints its name
 #   --noise   cuts the answers into pieces and puts stray bytes between them
 #
-# Its behaviour is what pymycobot's source says, not a measured arm's.
+# Its behaviour is what pymycobot's source says, but for one thing seen on a
+# real arm: a frame that comes less than BUSY after the one before is lost.
 require_relative "lib/mycobot"
 require "optparse"
 require "pty"
@@ -16,7 +17,9 @@ require "io/wait"
 class FakeArm
   GRIP_FULL = 200.0 # gripper units per second at speed 100
 
-  attr_reader :angles
+  BUSY = 0.02       # s
+
+  attr_reader :angles, :lost
 
   def initialize(log: ->(_) {})
     @log = log
@@ -28,6 +31,8 @@ class FakeArm
     @grip_speed = 0.0
     @released = false
     @at = nil
+    @heard = nil
+    @lost = 0
   end
 
   def moving? = @angles != @target
@@ -40,8 +45,14 @@ class FakeArm
     @grip = toward(@grip, @grip_to, @grip_speed * dt)
   end
 
-  # The answer to one frame, as bytes, or nil.
+  # The answer to one frame, as bytes, or nil. run tells the time first.
   def answer(command, data)
+    if @heard && @at && @at - @heard < BUSY
+      @lost += 1
+      @log.call(format("LOST: command 0x%02X came too soon", command))
+      return nil
+    end
+    @heard = @at
     case command
     when MyCobot::GET_ANGLES then reply(command, MyCobot.int16s(@angles.map { |a| (a * 100).round }))
     when MyCobot::GET_GRIPPER then reply(command, [@grip.round])

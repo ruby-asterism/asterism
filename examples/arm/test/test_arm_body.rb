@@ -134,14 +134,6 @@ class TestArmBody < Minitest::Test
     assert_equal "done", b.state["job"]["status"]
   end
 
-  def test_late_from_outside_the_range
-    @d.angles = [0.0, 0.0, 0.0, -147.1, 0.0, 0.0]
-    @b.move([0.0, 0.0, 0.0, -142.0, 0.0, 0.0])
-    @b.tick(1.0)
-    @b.tick(30.0)
-    assert_includes @b.state["job"]["why"], "joint4 began at -147.1, outside its range"
-  end
-
   def test_the_speed_limit
     @b.move(A, speed: 90)
     assert_equal [:move, A, 40.0], @d.calls.last

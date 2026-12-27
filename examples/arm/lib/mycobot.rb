@@ -98,11 +98,17 @@ module MyCobot
   # other, one question at a time. Nothing that moves the arm or its servos
   # is sent unless a call asks for it. When the line is lost it is opened
   # again, and the arm told to stop, no more.
+  #
+  # The arm drops, without a word, a frame that comes while it is busy with
+  # the one before (README "What was seen on a real arm"). So commands wait
+  # in a queue until the question before them is answered, and pump sends them.
   class Drive
     ROUND = [[GET_ANGLES], [GET_ANGLES], [GET_GRIPPER, 1], [GET_ANGLES], [GET_ANGLES], [GET_ERROR],
              [GET_ANGLES], [GET_ANGLES], [GET_GRIPPER, 1], [GET_ANGLES], [GET_ANGLES], [IS_POWER_ON]].freeze
     ANSWER = 0.15   # s to wait for one answer
     PACE = 0.03     # s between questions at least
+    QUIET = 0.06    # s after a command before anything else is sent
+    STOPS = 3       # a stop is told so many times
     SILENCE = 1.0   # s without any answer: the arm is not there
     RETRY = 2.0     # s between attempts to open the line
 
@@ -122,6 +128,8 @@ module MyCobot
       @problem = "no connection to the arm yet"
       @next_open = 0.0
       @turn = 0
+      @queue = []
+      @free_at = 0.0
     end
 
     def kind = "real"
@@ -137,32 +145,33 @@ module MyCobot
 
     def move(angles, speed)
       clear_error
-      send!(MyCobot.send_angles(angles, speed_byte(speed)))
+      tell(MyCobot.send_angles(angles, speed_byte(speed)))
     end
 
     def grip(value, speed)
       clear_error
-      send!(MyCobot.set_gripper(value.round, speed_byte(speed)))
+      tell(MyCobot.set_gripper(value.round, speed_byte(speed)))
     end
 
     # The gripper has no stop of its own that every version knows: it is told
-    # to stay where it was last read.
+    # to stay where it was last read. What was not sent yet is not sent.
     def halt(gripper)
-      send!(MyCobot.frame(STOP))
-      send!(MyCobot.set_gripper(@gripper.round.clamp(0, 100), 50)) if gripper && @gripper
+      @queue.clear
+      STOPS.times { tell(MyCobot.frame(STOP)) }
+      tell(MyCobot.set_gripper(@gripper.round.clamp(0, 100), 50)) if gripper && @gripper
     end
 
     def free(on)
       if on
-        send!(MyCobot.frame(RELEASE_ALL_SERVOS))
+        tell(MyCobot.frame(RELEASE_ALL_SERVOS))
       else
-        send!(MyCobot.frame(POWER_ON)) if @powered == false
-        send!(MyCobot.frame(FOCUS_SERVO, [0]))
+        tell(MyCobot.frame(POWER_ON)) if @powered == false
+        tell(MyCobot.frame(FOCUS_SERVO, [0]))
       end
       @released = on
     end
 
-    # Reads what came and asks the next question; never waits (but for a
+    # Reads what came and sends the next command or question; never waits (but for a
     # connection being made, 0.5 s at most).
     def pump(now)
       return open_line(now) if @io.nil?
@@ -174,14 +183,23 @@ module MyCobot
       return lose("the arm does not answer", now) if now - @heard > SILENCE
 
       waiting = @asked && now - @asked_at < ANSWER
-      return if waiting || now - @asked_at < PACE
+      return if waiting || now - @asked_at < PACE || now < @free_at
+      return ask(now) if @queue.empty?
 
-      ask(now)
+      send!(@queue.shift)
+      @asked = nil
+      @free_at = now + QUIET
     rescue Arm::NotReady
       nil # told by lose
     end
 
+    # Sends what waits first: a stop is among it when the program ends.
     def close
+      last = Arm.monotonic + 1.0
+      while @io && !@queue.empty? && Arm.monotonic < last
+        pump(Arm.monotonic)
+        sleep 0.002
+      end
       @io&.close
       @io = nil
       @problem = "closed"
@@ -194,8 +212,14 @@ module MyCobot
     def clear_error
       return unless @error
 
-      send!(MyCobot.frame(CLEAR_ERROR))
+      tell(MyCobot.frame(CLEAR_ERROR))
       @error = nil
+    end
+
+    def tell(frame)
+      raise Arm::NotReady, @problem || "no connection to the arm" if @io.nil?
+
+      @queue << frame
     end
 
     def ask(now)
@@ -253,7 +277,7 @@ module MyCobot
       @problem = nil
       @angles = nil
       @log.call("connected to #{Array(@address).join(':')}")
-      send!(MyCobot.frame(STOP)) if @opened
+      halt(false) if @opened
       @opened = true
     rescue SystemCallError, IOError, Arm::Error => e
       @log.call("no connection to the arm (#{e.message}); trying every #{RETRY.to_i} s") if @problem != e.message
@@ -304,6 +328,7 @@ module MyCobot
         nil
       end
       @io = nil
+      @queue.clear
       @problem = why
       @next_open = now + RETRY
       nil

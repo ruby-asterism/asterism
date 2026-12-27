@@ -234,7 +234,7 @@ module Arm
       end
       @number += 1
       @job = { id: @number, kind: kind, target: target, speed: speed, status: "running", why: nil,
-               reading: kind == "grip" ? @drive.gripper_reading : @drive.reading, from: @drive.angles }
+               reading: kind == "grip" ? @drive.gripper_reading : @drive.reading }
       @log.call("job #{@number}: #{kind} #{target.inspect} at #{speed}")
     end
 
@@ -299,12 +299,7 @@ module Arm
       return "the gripper did not come to rest in time" if @job[:kind] == "grip"
 
       i = off.each_with_index.max[1]
-      why = format("did not arrive in time: %s is %.1f degrees away", JOINTS[i][0], off[i])
-      out = JOINTS.each_with_index.find { |(_, lo, hi), n| !@job[:from][n].between?(lo, hi) }
-      return why unless out
-
-      # Seen on a real arm: it answers no error and does not move
-      why + format("; %s began at %.1f, outside its range, and an arm may ignore moves from there", out[0][0], @job[:from][out[1]])
+      format("did not arrive in time: %s is %.1f degrees away", JOINTS[i][0], off[i])
     end
   end
 end
