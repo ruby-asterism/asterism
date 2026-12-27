@@ -203,6 +203,13 @@ One arm on USB, at 1000000 baud, joint by joint:
 - Joints 4 and 5 rest off their targets by about 1 degree, each time to the
   same side. So do not send the angles just read as the next target: ten moves
   made that way took joint 4 down by 10 degrees. Send the posture you want.
+- The offsets repeat: the same posture was reached twice within 0.2 degrees,
+  and the hand was about 7 mm lower than planned. `script.rb` leaves 6 mm over
+  the desk where it grasps, so **on a real arm its fingers would touch the
+  desk**. Grasp something taller, or take the offsets off the angles sent.
+- The gripper's number is not the simulated one's. With a block 25 mm thick
+  between the fingers and a target of 10 it rested at 18, then at 13 while it
+  held the block; the simulated one rests at 41.
 - A stop in the middle of a turn at speed 10 ended it 3 degrees further on
   (once, joint 1).
 
