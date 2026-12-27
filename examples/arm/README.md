@@ -22,6 +22,9 @@ one arm ([what was seen](#what-was-seen-on-a-real-arm)); `script.rb` was not,
 its postures are for the simulated arm. Read
 [Before the real arm](#before-the-real-arm).
 
+Figures of the processes, what is in them and how they talk (in Japanese):
+[docs/arm_example.ja.html](../../docs/arm_example.ja.html).
+
 | File | |
 |---|---|
 | `lib/arm_body.rb` | the object: the calls, the jobs, the checks, the state |
