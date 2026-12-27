@@ -1,5 +1,6 @@
 #!/bin/bash
-# The simulated arm on this machine: a router, twin.rb, motion.rb and MuJoCo's window.
+# The simulated arm on this machine: a router, twin.rb, motion.rb, rehearsal.rb
+# and MuJoCo's window.
 #   ./sim.sh start [--no-view] [--rviz]   a router already on port 7447 is used as it is;
 #                                         --rviz: ros.rb and, in docker, ROS 2 with RViz too
 #   ./sim.sh status                       what runs
@@ -29,7 +30,7 @@ check_router() {
     rescue Asterism::Error => e
       abort "port 7447 is in use, but not by a Zenoh router this can join: #{e.message[0, 120]}"
     end
-    there = net.apps & %w[twin/arm twin_motion/arm twin_ros/arm]
+    there = net.apps & %w[twin/arm twin_motion/arm twin_rehearsal/arm twin_ros/arm]
     net.close
     abort "already on that router, not started by this script: #{there.join(", ")}" unless there.empty?' "$ROUTER"
 }
@@ -71,7 +72,7 @@ stop() {
     docker stop -t 5 "$(cat "$RUN/ros2")" > /dev/null 2>&1
     docker rm -f "$(cat "$RUN/ros2")" > /dev/null 2>&1; rm -f "$RUN/ros2"; echo "ROS 2 and RViz ended"
   fi
-  end ros; end view; end motion; end twin
+  end ros; end view; end rehearsal; end motion; end twin
   if [ -f "$RUN/router" ]; then
     docker stop -t 2 "$(cat "$RUN/router")" > /dev/null 2>&1; rm -f "$RUN/router"; echo "the router ended"
   fi
@@ -108,6 +109,7 @@ start)
   fi
   run twin; wait_for twin "arm/body on" || fail
   run motion; wait_for motion "arm/motion on" || fail
+  run rehearsal; wait_for rehearsal "arm/rehearsal on" || fail
   if [ -n "$view" ]; then
     run view --arm twin --python "$PYTHON"
     sleep 2; alive view || { cat "$RUN/view.log"; fail "no window: is there a display? start --no-view goes without"; }
@@ -117,12 +119,12 @@ start)
     ros2 || { rm -f "$RUN/ros2"; fail; }
     sleep 3; ros2_runs || { docker logs "$(cat "$RUN/ros2")" 2>&1 | tail -n 15; fail "no RViz: is there a display?"; }
   fi
-  echo "twin/arm/body and twin_motion/arm/motion are there; logs in $RUN" ;;
+  echo "twin/arm/body, twin_motion/arm/motion and twin_rehearsal/arm/rehearsal are there; logs in $RUN" ;;
 status)
   if port_used; then [ -f "$RUN/router" ] && echo "router: started here" || echo "router: somebody else's"
   else echo "router: none"; fi
-  for p in twin motion view ros; do alive $p && echo "$p.rb: runs" || echo "$p.rb: no"; done
+  for p in twin motion rehearsal view ros; do alive $p && echo "$p.rb: runs" || echo "$p.rb: no"; done
   ros2_runs && echo "ROS 2 and RViz: run" || echo "ROS 2 and RViz: no" ;;
 stop) stop ;;
-*) sed -n 2,9p sim.sh ;;
+*) sed -n 2,10p sim.sh ;;
 esac
