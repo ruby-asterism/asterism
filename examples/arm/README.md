@@ -32,6 +32,7 @@ Figures of the processes, what is in them and how they talk (in Japanese):
 | `lib/arm_node.rb` | puts a body on the network; stops the arm when the router goes away |
 | `twin.rb` | the simulated arm |
 | `motion.rb`, `lib/motion.rb`, `lib/hand.rb` | [the hand steered in real time](#steering-the-hand): the program, who steers and how fast, the joints for a small step of the hand |
+| `ros.rb`, `ros2/` | [the arm shown to ROS 2](#ros-2-and-rviz): the bridge; the container with RViz |
 | `sim.sh` | the simulated arm with everything around it: start, status, stop |
 | `real.rb`, `lib/mycobot.rb` | the real arm; its serial frames |
 | `bridge.rb` | the arm's serial port over TCP (one file, Ruby 3.0, no gem), for the arm's computer |
@@ -43,13 +44,14 @@ Figures of the processes, what is in them and how they talk (in Japanese):
 | `model/` | the desk, the box and the arm (MJCF) |
 | `MODEL_PIN`, `fetch.rb` | the maker's meshes: the commits and the sums, the download into `vendor/` (gitignored) |
 | `lib/collada.rb` | the gripper's meshes from COLLADA to STL, which MuJoCo reads (used by `fetch.rb`) |
-| `test/` | `rake test:arm`: frames, the bridge, jobs and checks, kinematics, the conversion |
+| `test/` | `rake test:arm`: frames, the bridge, jobs and checks, kinematics, the conversion, what ROS 2 is told |
 
 ## The twin
 
 `./sim.sh start` brings up a router (in docker), `twin.rb`, `motion.rb` and
 MuJoCo's window, `./sim.sh stop` ends what it started. A router already on
-port 7447 is used and left alone; `start --no-view` goes without the window.
+port 7447 is used and left alone; `start --no-view` goes without the window,
+`start --rviz` adds [ROS 2 and RViz](#ros-2-and-rviz).
 It fetches what is missing the first time, a Python with `mujoco` in
 `vendor/venv` included. One by one it is this:
 
@@ -119,8 +121,8 @@ ones: joint 1 +-167.9, joint 2 +-119.9, joint 3 +-149.9, joint 4 +-144.9,
 joint 5 -155 to 160, joint 6 +-179.9 degrees.
 
 The twin has one more object, `<node>/arm/world`: `reset` (the arm upright,
-the box on its mark) and `objects` (where the box is; also on the topic
-`asterism/<node>/arm/world`).
+the box on its mark) and `objects` (where the box is and how large; also on the
+topic `asterism/<node>/arm/world`).
 
 ## Steering the hand
 
@@ -159,6 +161,53 @@ loop { motion.jog([0.05, 0, 0]); net.poll; sleep 0.03 }   # forward, until this 
 - **Not checked: the arm against itself and things on the desk.** Pulled all
   the way back, the simulated arm leans on its own base.
 - `--mount` as given to `twin.rb`.
+
+## ROS 2 and RViz
+
+```
+./sim.sh start --rviz     # with docker and a display; ./sim.sh stop ends it all
+```
+
+ROS 2 runs over the same Zenoh router (`rmw_zenoh`), so there are two worlds
+side by side on it, and one small program between them:
+
+```
+        Asterism: moves the arm                 ROS 2: looks at it
+ motion.rb, script.rb, a board's app     robot_state_publisher --> tf --> RViz
+        |  calls                                 ^ /joint_states     ^ /arm_markers
+        v                                        |                   |
+ <arm>/arm/body --- arm/state, arm/world ---> ros.rb (the ROS 2 node arm_bridge)
+```
+
+| | Asterism | ROS 2 |
+|---|---|---|
+| does | moves, stops, holds the state | shows (and later plans) |
+| keys | `asterism/<node>/<app>/...` | `0/<topic>/<type>/<hash>` |
+| values | MessagePack; degrees, grip 0 to 100 | CDR; radians, the URDF's joint names |
+
+- **`ros.rb` is the only place that knows both**, and units and names are
+  turned there once. It is an example of how little that takes: one connection,
+  a ROS 2 node on its session, two publishers.
+- **One way: nothing in ROS 2 moves the arm.** Without `ros.rb` or the
+  container the arm is steered and stopped just the same.
+- `/joint_states` comes as often as the arm tells its state (the twin 50 times
+  a second, the real arm 10), at rest too, stamped with the arm's time.
+  `/arm_markers` has the desk, the hand, its trail and the things of
+  `arm/world`; an arm without that topic is shown without things.
+- The arm, the router and ROS 2 may come later, go away and come back. While
+  the arm is away nothing is sent, and the markers go after a second.
+- It works for any arm of this directory: `ros.rb --arm desk`. The gripper has
+  to be mounted `parallel`.
+- The container (`ros2/`: Jazzy, `robot_state_publisher`, RViz, no MoveIt) joins
+  the network of the router's container, so no port is opened for it. The image
+  `asterism-arm-ros2:local` is built once; remove it after a change of the
+  `Dockerfile`. On WSL the window is drawn by the GPU.
+- The arm in RViz is the maker's URDF,
+  `mycobot_280_jn_adaptive_gripper_parallel.urdf` of
+  [mycobot_ros](https://github.com/elephantrobotics/mycobot_ros) at commit
+  e275d8b, with its meshes, downloaded by `fetch.rb` ([License](#license)).
+  `tool`, the point between the fingertips, is added by the launch file. In
+  seven postures it was within 0.002 mm of MuJoCo's.
 
 ## The twin's model
 
@@ -330,5 +379,9 @@ Robotics:
   package mycobot_description of mycobot_ros, under the BSD 2-Clause License
   ([text](LICENSE-mycobot_description)).
 
-The meshes are not in this repository: `fetch.rb` downloads them with their
-`LICENSE` files.
+The meshes and the URDFs are not in this repository: `fetch.rb` downloads them
+with their `LICENSE` files. mycobot_ros names its license in three ways: the
+`LICENSE` of the package mycobot_description, where all the files used here are,
+is the BSD 2-Clause License, its `package.xml` says "BSD", and the `LICENSE` at
+the top of the repository is the BSD 3-Clause License. The package's own is
+taken to hold.

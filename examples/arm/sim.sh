@@ -1,8 +1,9 @@
 #!/bin/bash
 # The simulated arm on this machine: a router, twin.rb, motion.rb and MuJoCo's window.
-#   ./sim.sh start [--no-view]   a router already on port 7447 is used as it is
-#   ./sim.sh status              what runs
-#   ./sim.sh stop                ends what start started, nothing else
+#   ./sim.sh start [--no-view] [--rviz]   a router already on port 7447 is used as it is;
+#                                         --rviz: ros.rb and, in docker, ROS 2 with RViz too
+#   ./sim.sh status                       what runs
+#   ./sim.sh stop                         ends what start started, nothing else
 # Needs docker (the router, unless one is there) and CRuby 3.4 with asterism-zenoh; for the
 # window python3 with venv. The first start fetches MuJoCo and the arm's meshes, and
 # makes vendor/venv with the Python package mujoco. ARM_RUBY names another ruby.
@@ -12,6 +13,7 @@ RUN=${XDG_RUNTIME_DIR:-/tmp}/asterism-arm-sim
 ROUTER=tcp/127.0.0.1:7447
 IMAGE=eclipse/zenoh:1.10.2
 NAME=arm-sim-router
+ROS_IMAGE=asterism-arm-ros2:local
 PYTHON=vendor/venv/bin/python
 mkdir -p "$RUN"
 
@@ -27,7 +29,7 @@ check_router() {
     rescue Asterism::Error => e
       abort "port 7447 is in use, but not by a Zenoh router this can join: #{e.message[0, 120]}"
     end
-    there = net.apps & %w[twin/arm twin_motion/arm]
+    there = net.apps & %w[twin/arm twin_motion/arm twin_ros/arm]
     net.close
     abort "already on that router, not started by this script: #{there.join(", ")}" unless there.empty?' "$ROUTER"
 }
@@ -51,8 +53,25 @@ end() {
   alive "$1" && { pkill -KILL -P "$(cat "$RUN/$1.pid")"; kill -KILL "$(cat "$RUN/$1.pid")"; } # with view.py
   rm -f "$RUN/$1.pid"; echo "$1.rb ended"
 }
+# ROS 2 and RViz (ros2/), in the network of the router's container: no port is opened for it.
+ros2() {
+  local router; router=$(docker ps -q --filter publish=7447 | head -n 1)
+  local gpu=() # WSL's, as the window would otherwise be drawn by the CPU
+  [ -e /dev/dxg ] && gpu=(--device /dev/dxg -v /usr/lib/wsl:/usr/lib/wsl:ro
+                          -e LD_LIBRARY_PATH=/usr/lib/wsl/lib -e GALLIUM_DRIVER=d3d12)
+  docker run -d --init --name arm-sim-ros2 --network "${router:+container:}${router:-host}" \
+    --user "$(id -u):$(id -g)" -e HOME=/tmp -e "DISPLAY=$DISPLAY" -v /tmp/.X11-unix:/tmp/.X11-unix "${gpu[@]}" \
+    -e "ZENOH_CONFIG_OVERRIDE=connect/endpoints=[\"$ROUTER\"]" \
+    -v "$PWD/ros2:/arm:ro" -v "$PWD/vendor/mycobot_ros/mycobot_description:/maker:ro" \
+    "$ROS_IMAGE" ros2 launch /arm/arm.launch.py > "$RUN/ros2"
+}
+ros2_runs() { [ -f "$RUN/ros2" ] && docker ps -q --no-trunc | grep -qxF "$(cat "$RUN/ros2")"; }
 stop() {
-  end view; end motion; end twin
+  if [ -f "$RUN/ros2" ]; then
+    docker stop -t 5 "$(cat "$RUN/ros2")" > /dev/null 2>&1
+    docker rm -f "$(cat "$RUN/ros2")" > /dev/null 2>&1; rm -f "$RUN/ros2"; echo "ROS 2 and RViz ended"
+  fi
+  end ros; end view; end motion; end twin
   if [ -f "$RUN/router" ]; then
     docker stop -t 2 "$(cat "$RUN/router")" > /dev/null 2>&1; rm -f "$RUN/router"; echo "the router ended"
   fi
@@ -61,7 +80,10 @@ fail() { [ -n "$1" ] && echo "$1"; stop; exit 1; }
 
 case "$1" in
 start)
-  case "$2" in "") view=1 ;; --no-view) view= ;; *) echo "start [--no-view]"; exit 1 ;; esac
+  view=1; rviz=
+  for a in "${@:2}"; do
+    case "$a" in --no-view) view= ;; --rviz) rviz=1 ;; *) echo "start [--no-view] [--rviz]"; exit 1 ;; esac
+  done
   { alive twin || alive motion; } && { echo "already running (./sim.sh stop ends it)"; exit 1; }
   ls ../mujoco/vendor/mujoco-*/lib/libmujoco.so* > /dev/null 2>&1 || "$RUBY" ../mujoco/fetch.rb || exit 1
   [ -f vendor/mycobot_ros/stl/gripper_base.stl ] || "$RUBY" fetch.rb || exit 1
@@ -69,6 +91,11 @@ start)
     echo "making vendor/venv with mujoco 3.15.0 (once)"
     python3 -m venv vendor/venv && vendor/venv/bin/pip install -q mujoco==3.15.0 ||
       { echo "no Python for the window: install python3-venv, or start --no-view"; exit 1; }
+  fi
+  if [ -n "$rviz" ]; then
+    [ -f vendor/mycobot_ros/mycobot_description/urdf/mycobot_280_jn/joint7.png ] || "$RUBY" fetch.rb || exit 1
+    docker image inspect "$ROS_IMAGE" > /dev/null 2>&1 ||
+      { echo "building $ROS_IMAGE (once)"; docker build -q -t "$ROS_IMAGE" - < ros2/Dockerfile || exit 1; }
   fi
   if port_used; then
     check_router || exit 1
@@ -85,11 +112,17 @@ start)
     run view --arm twin --python "$PYTHON"
     sleep 2; alive view || { cat "$RUN/view.log"; fail "no window: is there a display? start --no-view goes without"; }
   fi
+  if [ -n "$rviz" ]; then
+    run ros; wait_for ros "bridge on" || fail
+    ros2 || { rm -f "$RUN/ros2"; fail; }
+    sleep 3; ros2_runs || { docker logs "$(cat "$RUN/ros2")" 2>&1 | tail -n 15; fail "no RViz: is there a display?"; }
+  fi
   echo "twin/arm/body and twin_motion/arm/motion are there; logs in $RUN" ;;
 status)
   if port_used; then [ -f "$RUN/router" ] && echo "router: started here" || echo "router: somebody else's"
   else echo "router: none"; fi
-  for p in twin motion view; do alive $p && echo "$p.rb: runs" || echo "$p.rb: no"; done ;;
+  for p in twin motion view ros; do alive $p && echo "$p.rb: runs" || echo "$p.rb: no"; done
+  ros2_runs && echo "ROS 2 and RViz: run" || echo "ROS 2 and RViz: no" ;;
 stop) stop ;;
-*) sed -n 2,8p sim.sh ;;
+*) sed -n 2,9p sim.sh ;;
 esac
