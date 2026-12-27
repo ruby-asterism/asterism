@@ -39,7 +39,7 @@ net = Asterism.connect(opt[:router], node: opt[:node], app: "arm")
 net.expose("rehearsal", Stage.new(Arm::Rehearsal.new(mount: opt[:mount])),
            doc: "Tries a motion of the arm in MuJoCo; no arm moves.",
            methods: { try: { args: %w[start motion], doc: "start: angles, gripper (grip: what it was told). motion: a list of " \
-                                                          "t with angles and/or grip. things:, touch: pairs of names, off: degrees, " \
+                                                          "t with angles, grip and/or touch. things:, touch: pairs of names, off: degrees, " \
                                                           "max_speed:. Returns ok, or why, what, at, t." } })
 Arm.log("#{opt[:node]}/arm/rehearsal on #{opt[:router]}")
 

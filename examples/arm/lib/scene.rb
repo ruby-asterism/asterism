@@ -99,6 +99,8 @@ module Arm
       @places = @things.map { |t| t["moves"] ? qpos(t["name"]) : nil }
       @hand = body
       list_pairs
+      pads = %w[pad_l pad_r].map { |n| @model.id(:geom, n) }
+      @on_pads = @things.map { |t| @pairs.select { |p| p.name.last == t["name"] && pads.intersect?([p.one, p.other]) } }
     end
 
     def put_arm(angles, gripper)
@@ -126,6 +128,9 @@ module Arm
 
     # Metres between the two of a pair, most when more.
     def gap(pair, most) = @data.distance(pair.one, pair.other, most)
+
+    # Whether a thing is this near (metres) to both fingers.
+    def between_pads?(index, within) = @on_pads[index].all? { |p| gap(p, 0.01) < within }
 
     def close
       @data.close

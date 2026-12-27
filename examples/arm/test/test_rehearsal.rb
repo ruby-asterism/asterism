@@ -122,6 +122,27 @@ class TestRehearsal < Minitest::Test
 
   # ---------------------------------------------------- the rest
 
+  # Named for a part of the motion: the fingers come to the box, close, let it
+  # go and part from it; coming back is not named any more.
+  def test_touch_for_a_part
+    named = { "t" => 0.0, "touch" => HELD }
+    motion = [named, at(1.0, AT_IT), grip(1.0, 25), grip(2.0, 100), at(3.0, AT_IT), { "t" => 3.0, "touch" => [%w[box desk]] }, at(4.0, OVER)]
+    passed(start(OVER), motion, things: [BOX])
+    refused(%w[fingers box], start(OVER), [named, at(1.0, AT_IT), { "t" => 1.0, "touch" => [%w[box desk]] }, grip(1.0, 25), at(3.0, AT_IT)],
+            things: [BOX])
+  end
+
+  # Where a try ends another begins.
+  def test_the_end
+    r = passed(start(OVER), TAKE, things: [BOX], touch: HELD, off: 0)["end"]
+    assert_equal [["box"], 25.0], r.values_at("held", "grip")
+    assert_in_delta 0.0125 + 0.076, r["things"][0]["pos"][2], 0.004
+    assert_operator r["gripper"], :>, 30
+    on = passed(r.slice("angles", "gripper", "grip"), [at(2.0, turned(OVER, 90))], things: r["things"], touch: [%w[fingers box]], off: 0)["end"]
+    assert_equal ["box"], on["held"]
+    assert_in_delta 0.2, on["things"][0]["pos"][1], 0.004
+  end
+
   # What passes as planned but not with the joints a little off.
   def test_off
     way = [at(1.0, AT_IT)]

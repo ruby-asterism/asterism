@@ -115,14 +115,6 @@ module Arm
       @things = @scene.things
       @watched = {}
       @held = {}
-      list_pads
-    end
-
-    def list_pads
-      @pads = %w[pad_l pad_r].map { |n| @scene.model.id(:geom, n) }
-      @touching = @things.map do |t|
-        @scene.pairs.select { |p| p.name.last == t["name"] && @pads.intersect?([p.one, p.other]) }
-      end
     end
 
     # A thing between the two pads, touching both, goes with the hand.
@@ -130,7 +122,7 @@ module Arm
       @scene.put_arm(angles, @gripper)
       @scene.data.place
       held = @things.each_index.select do |i|
-        @things[i]["moves"] && @touching[i].all? { |p| @scene.gap(p, 0.01) < (@held[i] ? LOST : TAKEN) }
+        @things[i]["moves"] && @scene.between_pads?(i, @held[i] ? LOST : TAKEN)
       end
       @watched = {} if held != @held.keys
       pos, quat = @scene.hand
