@@ -248,7 +248,7 @@ module Arm
       @plan.result = @plan.job.result
       @plan.status = @plan.result["ok"] ? "ready" : "failed"
       @plan.why, @plan.goal = @plan.result.values_at("why", "goal")
-      @log.call("plan #{@plan.id}: #{@plan.status} #{@plan.why} after #{@plan.result['took']['all']} s")
+      @log.call("plan #{@plan.id}: #{@plan.status} #{@plan.why} (#{@plan.result["took"]["all"]} s)")
       run(@plan.id, from: @plan.by) if @plan.go && @plan.status == "ready"
     rescue Error => e
       @plan.status = "refused"

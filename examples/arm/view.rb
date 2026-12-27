@@ -31,7 +31,7 @@ command += ["--png", opt[:png]] if opt[:png]
 view = IO.popen(command, "w")
 net = Asterism.connect(opt[:router], node: opt[:name], app: "view")
 things = nil
-planned = []
+planned = nil
 sent = false
 first = nil
 net.subscribe("#{opt[:arm]}/arm/world") { |v| things = v }
@@ -39,9 +39,10 @@ net.subscribe("#{opt[:arm]}_motion/arm/plan") { |v| planned = v }
 net.subscribe("#{opt[:arm]}/arm/state") do |s|
   next if s["angles"].nil? || (opt[:png] && sent)
 
-  # The twin's box comes on a topic of its own: a picture waits for it a little.
+  # The things and the planned way come on topics of their own, the way once
+  # a second: a picture waits for them a little.
   first ||= Process.clock_gettime(Process::CLOCK_MONOTONIC)
-  next if opt[:png] && things.nil? && Process.clock_gettime(Process::CLOCK_MONOTONIC) - first < 0.5
+  next if opt[:png] && (things.nil? || planned.nil?) && Process.clock_gettime(Process::CLOCK_MONOTONIC) - first < 1.2
 
   view.puts JSON.generate(s.merge("world" => things, "planned" => planned))
   view.flush
