@@ -24,6 +24,7 @@ module MuJoCo
       jnt_type:      [ 2096, :int_ptr],
       jnt_qposadr:   [ 2104, :int_ptr],
       jnt_dofadr:    [ 2112, :int_ptr],
+      geom_bodyid:   [ 2440, :int_ptr],
       geom_type:     [ 2408, :int_ptr],
       geom_size:     [ 2520, :num_ptr],
       body_pos:      [ 1904, :num_ptr],

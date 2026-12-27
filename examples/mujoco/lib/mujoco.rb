@@ -1,7 +1,8 @@
 # A thin Ruby skin over MuJoCo's C API, through Ruby's standard Fiddle.
 # Only what examples/mujoco needs: load a model from XML, make its data,
-# step / forward / reset, a site's Jacobian, names to ids, and read and write the arrays of
-# mjModel and mjData (qpos, qvel, ctrl, sensordata, xpos, xquat, ...).
+# step / forward / reset, a site's Jacobian, the distance of two geoms, names
+# to ids, and read and write the arrays of mjModel and mjData (qpos, qvel,
+# ctrl, sensordata, xpos, xquat, ...).
 #
 #   lib = MuJoCo::Lib.open                    # vendor/ or MUJOCO_LIB; checks the version
 #   m = MuJoCo::Model.load_xml(lib, "model/scene.xml")
@@ -44,7 +45,8 @@ module MuJoCo
       mj_name2id: [[P, I, P], I],
       mj_kinematics: [[P, P], V],
       mj_comPos: [[P, P], V],
-      mj_jacSite: [[P, P, P, P, I], V]
+      mj_jacSite: [[P, P, P, P, I], V],
+      mj_geomDistance: [[P, P, I, I, Fiddle::TYPE_DOUBLE, P], Fiddle::TYPE_DOUBLE]
     }.freeze
 
     attr_reader :path, :version
@@ -88,6 +90,7 @@ module MuJoCo
     def doubles(addr, n) = ptr(addr, 8 * n)[0, 8 * n].unpack("E#{n}")
     def ints(addr, n) = ptr(addr, 4 * n)[0, 4 * n].unpack("l<#{n}")
     def put_double(addr, v) = (ptr(addr, 8)[0, 8] = [v.to_f].pack("E"))
+    def put_doubles(addr, list) = (ptr(addr, 8 * list.size)[0, 8 * list.size] = list.pack("E*"))
   end
 
   # Array fields of a struct at a base address, by the layout's table:
@@ -125,11 +128,13 @@ module MuJoCo
       end
     end
 
+    # value: a number, or an Array of them for the places from i on
     def write(name, i, value)
       _, kind = self.class::TABLE.fetch(name)
       raise ArgumentError, "#{name} is not an mjtNum array" unless kind == :num_ptr
 
-      Memory.put_double(field_addr(name) + 8 * i, value)
+      at = field_addr(name) + 8 * i
+      value.is_a?(Array) ? Memory.put_doubles(at, value) : Memory.put_double(at, value)
     end
   end
 
@@ -235,6 +240,17 @@ module MuJoCo
       @lib.call(:mj_jacSite, @model.addr, @addr, @jac, @jac + 8 * 3 * nv, site)
       @jac[0, 8 * 6 * nv].unpack("E*").each_slice(nv).to_a
     end
+
+    # mj_geomDistance, after place, forward or step: metres between two geoms
+    # (negative: one is in the other), most when they are farther apart. It
+    # does not ask whether the two may collide.
+    def distance(geom1, geom2, most)
+      @ends ||= Fiddle::Pointer.malloc(8 * 6, Fiddle::RUBY_FREE)
+      @lib.call(:mj_geomDistance, @model.addr, @addr, geom1, geom2, most, @ends)
+    end
+
+    # The nearest points of the two geoms of the last distance.
+    def nearest = @ends[0, 8 * 6].unpack("E6").each_slice(3).to_a
 
     def time = scalar(:time)
 
