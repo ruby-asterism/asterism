@@ -194,6 +194,10 @@ One arm on USB, at 1000000 baud, joint by joint:
   questions were lost, after 40 ms none. This goes for a move and a stop too.
   So `lib/mycobot.rb` sends a command only after the question before it is
   answered, waits 60 ms after each command, and tells a stop three times.
+- All six joints turn the way the twin's do. The arm's own answer for its
+  flange (command 0x23), read in one posture, has the same tilt as
+  `lib/kinematics.rb` (within 0.1 degree) and is 2.6 mm away from it, once its
+  origin is taken 26.3 mm above the base's foot.
 - It comes to rest up to 2 degrees from the target. So a move is done when the
   arm is at rest within 3 degrees (`--tolerance`).
 - Joints 4 and 5 rest off their targets by about 1 degree, each time to the
