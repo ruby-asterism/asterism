@@ -2,7 +2,6 @@
 # The arm on this machine alone: a router, the bridge to the serial line and real.rb.
 #   ./arm.sh start [/dev/ttyUSB0]   reads only, nothing moves
 #   ./arm.sh state                  the angles now
-#   ./arm.sh over | carry           THE ARM MOVES (carry.rb)
 #   ./arm.sh halt                   tells the arm to stop
 #   ./arm.sh stop                   ends the three programs
 # Needs docker (the router) and CRuby 3.4 with the gems msgpack and asterism-zenoh.
@@ -28,11 +27,10 @@ start)
   cat "$RUN"/bridge.log "$RUN"/real.log
   alive real && alive bridge || { echo "did not start"; ./arm.sh stop; exit 1; } ;;
 state) exec "$RUBY" state.rb ;;
-over | carry) exec "$RUBY" carry.rb "$@" ;;
 halt) exec "$RUBY" -I ../../lib -r asterism -e 'n = Asterism.connect("tcp/127.0.0.1:7447", node: "arm_halt", app: "halt"); n["desk/arm/body"].stop; puts "told to stop"; n.close' ;;
 stop)
   if alive real; then kill -INT "$(cat "$RUN"/real.pid)"; for _ in 1 2 3 4 5 6 7 8 9 10; do alive real || break; sleep 0.3; done; fi
   alive bridge && kill "$(cat "$RUN"/bridge.pid)"
   docker stop arm-router > /dev/null 2>&1; rm -f "$RUN"/*.pid; echo "stopped" ;;
-*) sed -n 2,10p arm.sh ;;
+*) sed -n 2,9p arm.sh ;;
 esac
