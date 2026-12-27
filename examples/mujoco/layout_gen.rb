@@ -30,6 +30,7 @@ FIELDS = [
   ["mjModel", "opt.timestep", :num],
   ["mjModel", "jnt_type", :int_ptr], ["mjModel", "jnt_qposadr", :int_ptr], ["mjModel", "jnt_dofadr", :int_ptr],
   ["mjModel", "geom_type", :int_ptr], ["mjModel", "geom_size", :num_ptr],
+  ["mjModel", "body_pos", :num_ptr], ["mjModel", "body_quat", :num_ptr],
   ["mjModel", "sensor_dim", :int_ptr], ["mjModel", "sensor_adr", :int_ptr],
   ["mjData", "time", :num],
   ["mjData", "qpos", :num_ptr], ["mjData", "qvel", :num_ptr], ["mjData", "ctrl", :num_ptr],

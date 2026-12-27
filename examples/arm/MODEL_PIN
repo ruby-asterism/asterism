@@ -1,11 +1,15 @@
-# Pinned myCobot 280 model (elephantrobotics/mycobot_mujoco, Apache-2.0) for
-# examples/arm. fetch.rb downloads these files of that commit from
+# Pinned files of the maker (Elephant Robotics) for examples/arm, from two
+# repositories. fetch.rb downloads the files of each pinned commit from
 # <raw>/<commit>/<path>, checks each sha256 and puts them into
-# vendor/mycobot_mujoco/ (gitignored). Only the meshes are loaded
-# (model/arm.xml); the maker's own MJCF is kept to compare with.
+# vendor/<name>/ (gitignored). A "name:" line begins a repository.
+# Only the meshes are loaded (model/arm.xml); the maker's own MJCF and URDFs
+# are kept to compare with.
 # To update: change the commit and the sums, run fetch.rb, and run
-# test/test_kinematics.rb (the joint placements in model/arm.xml and
+# test/test_kinematics.rb (the placements in model/arm.xml and
 # lib/kinematics.rb are the maker's numbers).
+
+# The arm (Apache-2.0)
+name: mycobot_mujoco
 repo: https://github.com/elephantrobotics/mycobot_mujoco
 raw: https://raw.githubusercontent.com/elephantrobotics/mycobot_mujoco
 commit: 72b7a1b01800304d90a33ef2c17776a3e9687472
@@ -18,3 +22,22 @@ sha256.meshes_mujoco/joint4.stl: 706ad47c2067178cbb6f264c88afd9efb8967c0cde113f6
 sha256.meshes_mujoco/joint5.stl: fa25cdcb98cda39be578be569ff49e9556178311581d34068b893c43e3463df0
 sha256.meshes_mujoco/joint6.stl: 43ea0023519513c41a4238d6d3b278d9e20138ff5a8f7a975e568e7d02f06d39
 sha256.meshes_mujoco/joint7.stl: de88cb3a12c0071766e0888681c211ffee8f22f77a030f0daf8b04d980c832fa
+
+# The adaptive gripper. The repository says BSD-3-Clause, its package
+# mycobot_description, where these files are, BSD-2-Clause. fetch.rb turns
+# the .dae files into vendor/mycobot_ros/stl/*.stl (lib/collada.rb).
+name: mycobot_ros
+repo: https://github.com/elephantrobotics/mycobot_ros
+raw: https://raw.githubusercontent.com/elephantrobotics/mycobot_ros
+commit: e275d8b3fff126947afaff9e045fc374fbe6b0e3
+sha256.LICENSE: 4f92a59ae8b059b11a4196d41b891bde0d4e29d472a47afe2886be9eee041efc
+sha256.mycobot_description/LICENSE: 270ec050a9dae14e9fc17187e54e470e1109ed1a47070dcbddbf1423ba987c87
+sha256.mycobot_description/urdf/mycobot_280_jn/mycobot_280_jn_adaptive_gripper_parallel.urdf: 159e1da153f57397c6bf595fc874c62743f526b58abc1051aaf9e8d9648e8b59
+sha256.mycobot_description/urdf/mycobot_280_jn/mycobot_280_jn_adaptive_gripper_vertical.urdf: 26577584d4c4ddf75821cc245b7547a8aecf5ca6dad847b2fc539f1786e95b83
+sha256.mycobot_description/urdf/mycobot_280_jn/gripper_base.dae: 05e16dc4a121eef04b74b5d879058738759d2a1e4a0320e194ba174bfca8dca9
+sha256.mycobot_description/urdf/mycobot_280_jn/gripper_left1.dae: 5e3b0d840aef32ac3ee818fd19011bf418afa6c0cbed4c020eb7e05114f81d15
+sha256.mycobot_description/urdf/mycobot_280_jn/gripper_left2.dae: 4eb24bdfe4380198e40273071a6f7365c548dacbaa763ecd88f01e837ee99603
+sha256.mycobot_description/urdf/mycobot_280_jn/gripper_left3.dae: 0c3a6d66fa35ae030187b1170f22053020f959931f3dc3b25b1bc1c9e76cca19
+sha256.mycobot_description/urdf/mycobot_280_jn/gripper_right1.dae: 43bb4417b2b77ba6d38984d5b6660680316331e0728a0f07b4a08f55f21325b0
+sha256.mycobot_description/urdf/mycobot_280_jn/gripper_right2.dae: ff5a41a94f09839f9889f2d4d6da10a87cf5c3aad61b8e52badc1e99c54e4237
+sha256.mycobot_description/urdf/mycobot_280_jn/gripper_right3.dae: 28dbe1b8af9ee77620102e910c651161c88ef9b896faa4f0faae6f1d70e95822

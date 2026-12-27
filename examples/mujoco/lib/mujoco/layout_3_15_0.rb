@@ -26,6 +26,8 @@ module MuJoCo
       jnt_dofadr:    [ 2112, :int_ptr],
       geom_type:     [ 2408, :int_ptr],
       geom_size:     [ 2520, :num_ptr],
+      body_pos:      [ 1904, :num_ptr],
+      body_quat:     [ 1912, :num_ptr],
       sensor_dim:    [ 5072, :int_ptr],
       sensor_adr:    [ 5080, :int_ptr]
     }.freeze

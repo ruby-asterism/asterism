@@ -17,6 +17,7 @@ import zlib
 ap = argparse.ArgumentParser()
 ap.add_argument("--png", metavar="FILE", help="write the first posture that comes and end")
 ap.add_argument("--size", default="960x720")
+ap.add_argument("--mount", metavar="NUMBERS", help="the gripper on the flange: x,y,z,qw,qx,qy,qz (default as in the model)")
 opt = ap.parse_args()
 if opt.png:
     os.environ.setdefault("MUJOCO_GL", "egl")
@@ -24,15 +25,17 @@ if opt.png:
 import mujoco  # noqa: E402  (MUJOCO_GL is read at import)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FINGER = 0.0225  # m of each finger, gripper 0 to 100
+CLOSED, OPEN = -0.7, 0.15  # rad, the gripper's joint at 0 and at 100
+LINKAGE = {"gripper": 1, "left2": 1, "left1": -1, "right3": -1, "right2": -1, "right1": 1}
 
 
 def pose(model, data, state):
     for i, deg in enumerate(state["angles"]):
         data.joint("joint%d" % (i + 1)).qpos[0] = math.radians(deg)
     if state.get("gripper") is not None:
-        for name in ("finger_l", "finger_r"):
-            data.joint(name).qpos[0] = state["gripper"] / 100.0 * FINGER
+        angle = CLOSED + (OPEN - CLOSED) * state["gripper"] / 100.0
+        for name, way in LINKAGE.items():
+            data.joint(name).qpos[0] = way * angle
     things = state.get("world")
     # Only the twin tells where the box is; for the real arm it is not drawn.
     model.geom("box").rgba[3] = 1.0 if things else 0.0
@@ -55,6 +58,10 @@ def write_png(path, pixels):
 
 def main():
     model = mujoco.MjModel.from_xml_path(os.path.join(HERE, "model", "scene.xml"))
+    if opt.mount:
+        mount = [float(n) for n in opt.mount.split(",")]
+        model.body("gripper").pos[:] = mount[:3]
+        model.body("gripper").quat[:] = mount[3:]
     data = mujoco.MjData(model)
     if opt.png:
         line = sys.stdin.readline()

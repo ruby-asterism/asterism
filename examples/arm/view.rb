@@ -13,17 +13,20 @@ $LOAD_PATH.unshift(File.expand_path("../../lib", __dir__),
 require "asterism"
 require "json"
 require "optparse"
+require_relative "lib/kinematics"
 
-opt = { router: "tcp/127.0.0.1:7447", arm: "twin", python: "python3", png: nil, name: "arm_view" }
+opt = { router: "tcp/127.0.0.1:7447", arm: "twin", python: "python3", png: nil, name: "arm_view", mount: "parallel" }
 OptionParser.new do |o|
   o.on("--router LOC") { |v| opt[:router] = v }
   o.on("--arm NODE", "the arm's node ID (default twin)") { |v| opt[:arm] = v }
   o.on("--png FILE", "write one picture and end") { |v| opt[:png] = v }
   o.on("--python PATH", "the Python that has mujoco (default python3)") { |v| opt[:python] = v }
+  o.on("--mount WAY", Arm::Kinematics::MOUNTS.keys, "how the gripper sits: parallel (default), vertical") { |v| opt[:mount] = v }
   o.on("--name NODE", "this node's ID (default arm_view)") { |v| opt[:name] = v }
 end.parse!
 
-command = [opt[:python], File.expand_path("view.py", __dir__)]
+command = [opt[:python], File.expand_path("view.py", __dir__),
+           "--mount=#{Arm::Kinematics.mount(opt[:mount]).join(',')}"]
 command += ["--png", opt[:png]] if opt[:png]
 view = IO.popen(command, "w")
 net = Asterism.connect(opt[:router], node: opt[:name], app: "view")

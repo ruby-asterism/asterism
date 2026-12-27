@@ -34,8 +34,9 @@ what the maker's library says an arm does. Read
 | `script.rb` | carries a small box from one mark to another, with either arm |
 | `view.rb`, `view.py` | shows either arm in MuJoCo's viewer, or writes a PNG |
 | `model/` | the desk, the box and the arm (MJCF) |
-| `MODEL_PIN`, `fetch.rb` | the maker's meshes: the commit and the sums, the download into `vendor/` (gitignored) |
-| `test/` | `rake test:arm`: frames, jobs and checks, kinematics |
+| `MODEL_PIN`, `fetch.rb` | the maker's meshes: the commits and the sums, the download into `vendor/` (gitignored) |
+| `lib/collada.rb` | the gripper's meshes from COLLADA to STL, which MuJoCo reads (used by `fetch.rb`) |
+| `test/` | `rake test:arm`: frames, jobs and checks, kinematics, the conversion |
 
 ## The twin
 
@@ -44,7 +45,7 @@ built next to it (as for [examples/mujoco](../mujoco/README.md)):
 
 ```
 ruby examples/mujoco/fetch.rb                                         # MuJoCo, once
-ruby examples/arm/fetch.rb                                            # the arm's meshes, once
+ruby examples/arm/fetch.rb                                            # the arm's and the gripper's meshes, once
 ruby examples/arm/twin.rb --router tcp/127.0.0.1:7447                 # Ctrl-C ends it
 ruby examples/arm/script.rb --router tcp/127.0.0.1:7447 --arm twin
 ruby examples/arm/view.rb --router tcp/127.0.0.1:7447 --arm twin --png arm.png
@@ -95,14 +96,35 @@ the box on its mark) and `objects` (where the box is; also on the topic
 
 ## The twin's model
 
-The joint placements, masses and meshes are the maker's
-([mycobot_mujoco](https://github.com/elephantrobotics/mycobot_mujoco)). The
-rest is made for this example:
+The arm's joint placements, masses and meshes are the maker's
+([mycobot_mujoco](https://github.com/elephantrobotics/mycobot_mujoco)), and
+so are the placements, the joint range and the meshes of the adaptive gripper
+([mycobot_ros](https://github.com/elephantrobotics/mycobot_ros)). The rest is
+made for this example:
 
-- The collision shapes are boxes and cylinders around the meshes.
-- **The gripper is not a model of the maker's**: two parallel fingers, 45 mm
-  apart at most, the point between the fingertips 100 mm from the flange.
-- It holds the box by friction alone (nothing ties the box to the hand).
+- The collision shapes are boxes and cylinders around the meshes; the fingers
+  hold with one box each. The gripper's links do not collide with each other.
+- One motor drives the gripper: the other five hinges follow it, so the
+  fingers stay parallel. 0 to 100 is the motor's angle from one end of its
+  range to the other, evenly; the gap between the fingers is
+
+  | `grip` | 0 | 50 | 100 |
+  |---|---|---|---|
+  | gap | 6.0 mm | 28.6 mm | 43.4 mm |
+
+  The maker's model does not close entirely. Whether the real gripper's
+  numbers mean the same widths has not been measured.
+- **The fingertips move forward by 18 mm as the gripper closes**, as the
+  linkage does. The point between the fingertips (`tool_length`) is 10 mm
+  behind the tips of the half-open gripper: 105 mm from the flange along its
+  axis, and 7.6 mm beside the axis.
+- The gripper can sit in two ways: along the flange's axis (`parallel`, the
+  default) or across it (`vertical`, the point 71 mm beside the axis). Give
+  `--mount vertical` to `twin.rb` and `view.rb`. The script's postures are for
+  `parallel`, and **`real.rb` checks the height for `parallel` only**.
+- It holds the box by friction alone (nothing ties the box to the hand). The
+  gripper's masses and its force are guesses (the maker's file has
+  placeholders).
 - The links carry no weight for the servos (`gravcomp`), which hold the
   target closely. A real arm sags a little.
 - Speed 100 is 160 degrees per second, a provisional value.
@@ -154,8 +176,9 @@ stop the arm when `real.rb` crashes.
   the same.
 - Fix the base to the desk. The height check takes the desk to be level with
   the base's foot.
-- Measure the gripper from the flange to between the fingertips and give it
-  as `--tool`; the height check and the script's postures depend on it.
+- See that the gripper sits along the flange's axis. Open it half, measure
+  from the flange to 10 mm behind the fingertips and give it as `--tool`; the
+  height check and the script's postures depend on it.
 - Begin with one joint, 5 degrees, `speed: 10`, and see that it turns the way
   the twin does, then `stop` in the middle of a slow move, then the script
   without the box and with the postures corrected for your gripper.
@@ -192,9 +215,16 @@ command, the data and the `FA`.
 
 ## License
 
-The files here are Asterism's (MIT), except that the joint placements, masses
-and inertias in `model/arm.xml` and `lib/kinematics.rb` are taken from
-Elephant Robotics' mycobot_mujoco, under the Apache License 2.0
-([text](../../data/msgs/LICENSE-Apache-2.0.txt)); `model/arm.xml` says what
-was changed. The meshes are not in this repository: `fetch.rb` downloads them
-with their `LICENSE`.
+The files here are Asterism's (MIT), except for numbers taken from Elephant
+Robotics:
+
+- the arm's joint placements, masses and inertias in `model/arm.xml` and
+  `lib/kinematics.rb`, from mycobot_mujoco, under the Apache License 2.0
+  ([text](../../data/msgs/LICENSE-Apache-2.0.txt)); `model/arm.xml` says what
+  was changed;
+- the gripper's placements and joint range in the same files, from the
+  package mycobot_description of mycobot_ros, under the BSD 2-Clause License
+  ([text](LICENSE-mycobot_description)).
+
+The meshes are not in this repository: `fetch.rb` downloads them with their
+`LICENSE` files.

@@ -6,7 +6,8 @@
 #   Arm::Kinematics.new.lowest([0, 90, 0, 0, 0, 0]) # => height of the lowest point
 #
 # The joint placements are those of model/arm.xml (the maker's numbers); each
-# joint turns about its own z axis. test/test_kinematics.rb compares them
+# joint turns about its own z axis. The gripper is the maker's adaptive one,
+# mounted in one of two directions. test/test_kinematics.rb compares them
 # with MuJoCo's.
 module Arm
   class Kinematics
@@ -20,10 +21,24 @@ module Arm
       [[0.0, -0.07318, 0.0], [0.5, 0.5, -0.5, 0.5]],
       [[0.0, 0.0456, 0.0], [H, -H, 0.0, 0.0]]
     ].freeze
-    # From the flange to the point between the fingertips.
-    TOOL_LENGTH = 0.1
-    # The fingertips reach this much farther than that point.
-    TIP = 0.01
+    # How the gripper sits on the flange, [position, rotation about the axis]:
+    # "parallel" with the fingers along the flange's axis, "vertical" with
+    # them across it (the maker's two URDFs). In the gripper's own frame the
+    # fingers point along y and open along x, the motor's housing is at +z.
+    MOUNTS = {
+      "parallel" => [[0.0, 0.0, 0.034], [:x, 1.579]].freeze, # the URDF's number, 0.47 degrees over a right angle
+      "vertical" => [[0.0, 0.0, 0.0139], [:z, Math::PI]].freeze
+    }.freeze
+    # From the flange, in the fingers' direction, to the point between the
+    # fingertips: 10 mm behind the tips when the gripper is half open.
+    TOOL_LENGTHS = { "parallel" => 0.105, "vertical" => 0.071 }.freeze
+    TOOL_LENGTH = TOOL_LENGTHS["parallel"]
+    # That point in the gripper's frame: not on the middle plane of the body.
+    TOOL = [-0.0006, 0.071, -0.0082].freeze
+    # The linkage pushes the fingers forward as it closes: this much farther
+    # than the point do the tips reach, open and closed.
+    TIP_OPEN = -0.0005
+    TIP_CLOSED = 0.0176
 
     # The rotation matrix (rows) of a unit quaternion.
     def self.matrix(q)
@@ -35,13 +50,24 @@ module Arm
 
     FRAMES = PLACES.map { |pos, quat| [pos, matrix(quat)] }.freeze
 
+    # [position, quaternion] of the gripper on the flange.
+    def self.mount(name)
+      pos, (axis, angle) = MOUNTS.fetch(name) { raise ArgumentError, "mount #{name}: #{MOUNTS.keys.join(' or ')}" }
+      c = Math.cos(angle / 2)
+      s = Math.sin(angle / 2)
+      [pos, axis == :x ? [c, s, 0.0, 0.0] : [c, 0.0, 0.0, s]]
+    end
+
     attr_reader :tool_length
 
-    def initialize(tool_length: TOOL_LENGTH)
-      @tool_length = tool_length
+    def initialize(tool_length: nil, mount: "parallel")
+      pos, quat = Kinematics.mount(mount)
+      place = [pos, Kinematics.matrix(quat)]
+      @tool_length = tool_length || TOOL_LENGTHS[mount]
+      reach = TOOL[1] + @tool_length - TOOL_LENGTHS[mount]
+      @tool = at(place, [TOOL[0], reach, TOOL[2]])
       # Points that stand for the arm's outside when its height is checked:
       # [link (0 to 5), point in the link, radius around it].
-      tip = tool_length + TIP
       @outside = [
         [1, [-0.1104, 0.0, 0.0575], 0.034], # the elbow
         [2, [0.0, 0.0, 0.0], 0.030],
@@ -50,12 +76,13 @@ module Arm
         [4, [0.0, 0.0, -0.015], 0.030],
         [4, [0.0, 0.025, 0.0], 0.022]
       ]
-      # The gripper: the corners of the palm, and of the open fingers.
-      [-1, 1].each do |sx|
-        [-1, 1].each do |sy|
-          @outside << [5, [sx * 0.035, sy * 0.018, 0.042], 0.0]
-          @outside << [5, [sx * 0.0325, sy * 0.009, tip], 0.0]
-        end
+      # The gripper: the corners of its body, of the fingers wide open and of
+      # the closed ones, since it may do either at any time.
+      corners = [[0.029, [-0.0323, 0.0299], [-0.0132, 0.0378]],
+                 [0.049, [0.013, reach + TIP_OPEN], [-0.0185, 0.0021]],
+                 [0.029, [0.013, reach + TIP_CLOSED], [-0.0185, 0.0021]]]
+      corners.each do |x, ys, zs|
+        [-x, x].product(ys, zs) { |p| @outside << [5, at(place, p), 0.0] }
       end
     end
 
@@ -77,7 +104,7 @@ module Arm
     def flange(angles) = frames(angles).last[0]
 
     # The point between the fingertips.
-    def tool(angles) = at(frames(angles).last, [0.0, 0.0, @tool_length])
+    def tool(angles) = at(frames(angles).last, @tool)
 
     # The height of the lowest point of the moving arm (upper arm to fingers).
     def lowest(angles)

@@ -6,7 +6,8 @@
 #
 # The postures are for a 25 mm box whose middle is 200 mm in front of the
 # arm's axis, and a place 200 mm to its left (model/scene.xml has both
-# marks), with a gripper whose fingertips meet 100 mm from the flange.
+# marks), with the adaptive gripper mounted along the flange (the point
+# between the fingertips 105 mm from it, lib/kinematics.rb).
 $LOAD_PATH.unshift(File.expand_path("../../lib", __dir__),
                    File.join(ENV["ASTERISM_ZENOH_DIR"] || File.expand_path("../../../asterism-zenoh", __dir__), "lib"))
 require "asterism"
@@ -14,8 +15,8 @@ require "optparse"
 
 UP      = [0, 0, 0, 0, 0, 0].freeze
 #          joint1  joint2  joint3   joint4 joint5 joint6
-OVER_IT = [18.85, -11.51, -90.0,   11.5,  0,     18.85].freeze  # 100 mm over the desk
-AT_IT   = [18.85, -34.63, -111.6,  56.23, 0,     18.85].freeze  # the fingers around it
+OVER_IT = [17.97, -15.19, -82.25,   7.44, 0,     17.97].freeze  # 100 mm over the desk
+AT_IT   = [17.97, -34.19, -105.51, 49.7,  0,     17.97].freeze  # the fingers around it
 TURN    = 90 # degrees of joint 1 from the box to the place
 OPEN    = 100
 HOLD    = 25 # narrower than the box: the fingers keep pressing

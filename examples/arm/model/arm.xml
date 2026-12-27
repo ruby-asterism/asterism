@@ -1,12 +1,16 @@
-<!-- The myCobot 280 (Jetson Nano version) with a two-finger gripper.
-     The joint placements, masses and inertias are the maker's
+<!-- The myCobot 280 (Jetson Nano version) with the maker's adaptive gripper.
+     The arm's joint placements, masses and inertias are the maker's
      (elephantrobotics/mycobot_mujoco, Apache-2.0, xml/mycobot_280jn_mujoco.xml,
      changed: quaternions made exact, joint ranges narrowed to the smaller of
-     the model's and the documented ones). Written for this example: the
-     collision shapes (boxes and cylinders, group 3), the gripper, the
+     the model's and the documented ones). The gripper's placements, joint
+     range and couplings are those of elephantrobotics/mycobot_ros
+     (mycobot_280_jn_adaptive_gripper_parallel.urdf). Written for this
+     example: the collision shapes (boxes and cylinders, group 3), the
+     gripper's masses (the URDF of the simulation has placeholders), the
      actuators and the sites. The meshes are shown only; fetch.rb gets them.
-     The gripper is NOT a model of the maker's: two parallel fingers, 45 mm
-     apart at most, the point between the fingertips 100 mm from the flange. -->
+     The gripper is mounted as in the parallel URDF, the fingers along the
+     flange's axis; lib/kinematics.rb has the other mounting, which twin.rb
+     and view.py write into the loaded model. -->
 <mujocoinclude>
   <compiler angle="degree" meshdir="../vendor/mycobot_mujoco/meshes_mujoco/"/>
   <asset>
@@ -17,6 +21,13 @@
     <mesh name="link4_mesh" file="joint5.stl"/>
     <mesh name="link5_mesh" file="joint6.stl"/>
     <mesh name="link6_mesh" file="joint7.stl"/>
+    <mesh name="gripper_base" file="../../mycobot_ros/stl/gripper_base.stl"/>
+    <mesh name="gripper_left1" file="../../mycobot_ros/stl/gripper_left1.stl"/>
+    <mesh name="gripper_left2" file="../../mycobot_ros/stl/gripper_left2.stl"/>
+    <mesh name="gripper_left3" file="../../mycobot_ros/stl/gripper_left3.stl"/>
+    <mesh name="gripper_right1" file="../../mycobot_ros/stl/gripper_right1.stl"/>
+    <mesh name="gripper_right2" file="../../mycobot_ros/stl/gripper_right2.stl"/>
+    <mesh name="gripper_right3" file="../../mycobot_ros/stl/gripper_right3.stl"/>
     <material name="shell" rgba="0.93 0.93 0.95 1" specular="0.3"/>
     <material name="dark" rgba="0.25 0.27 0.30 1" specular="0.3"/>
   </asset>
@@ -30,11 +41,15 @@
       <default class="hit">
         <geom group="3" mass="0" rgba="0.2 0.6 1 0.4"/>
       </default>
-      <default class="finger">
-        <joint type="slide" range="0 0.0225" armature="0.01" damping="2"/>
-        <position kp="600" kv="20" ctrlrange="0 0.0225" forcerange="-8 8"/>
-        <geom type="box" size="0.005 0.009 0.034" material="dark" friction="1.5 0.02 0.001" condim="4"
-              solref="0.004 1" solimp="0.95 0.99 0.001" mass="0.02"/>
+      <default class="grip">
+        <!-- the linkage: follows the motor's joint through the equalities -->
+        <joint armature="0.0001" damping="0.005"/>
+        <geom contype="0" conaffinity="0"/>
+        <position kp="10" kv="0.15" ctrlrange="-0.7 0.15" forcerange="-0.25 0.25"/>
+        <default class="pad">
+          <geom type="box" size="0.00453 0.0146 0.0103" contype="1" conaffinity="1" group="3" rgba="0.2 0.6 1 0.4" mass="0.012"
+                friction="1.5 0.02 0.001" condim="4" priority="1" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+        </default>
       </default>
     </default>
   </default>
@@ -72,16 +87,40 @@
                   <joint name="joint6" range="-179.9 179.9"/>
                   <geom class="visual" pos="0 0 -0.012" mesh="link6_mesh"/>
                   <site name="flange" pos="0 0 0" size="0.003" group="4"/>
-                  <site name="tool" pos="0 0 0.1" size="0.003" group="4" rgba="1 0 0 1"/>
-                  <body name="gripper" gravcomp="1">
-                    <geom name="palm" type="box" size="0.035 0.018 0.02" pos="0 0 0.022" material="dark" mass="0.08"/>
-                    <body name="finger_l" pos="0.005 0 0.076" childclass="finger" gravcomp="1">
-                      <joint name="finger_l" axis="1 0 0"/>
-                      <geom name="finger_l"/>
+                  <!-- x: the fingers open along it; y: to the fingertips; the motor's housing is at +z -->
+                  <body name="gripper" pos="0 0 0.034" euler="90.47 0 0" gravcomp="1">
+                    <geom class="visual" pos="0 0 -0.012" mesh="gripper_base"/>
+                    <geom class="hit" name="palm" type="box" size="0.029 0.0311 0.0255" pos="0 -0.0012 0.0123" mass="0.08"/>
+                    <site name="tool" pos="-0.0006 0.071 -0.0082" size="0.003" group="4" rgba="1 0 0 1"/>
+                    <body name="left3" pos="-0.012 0.005 0" childclass="grip" gravcomp="1">
+                      <joint name="gripper" type="hinge" axis="0 0 1" range="-40.107 8.594"/>
+                      <geom class="visual" pos="0.012 0.0025 -0.012" mesh="gripper_left3" material="dark"/>
+                      <geom type="box" size="0.018 0.004 0.0025" pos="-0.0135 0.008 -0.001" euler="0 0 -30.6" group="4" mass="0.005"/>
+                      <body name="left1" pos="-0.027 0.016 0" gravcomp="1">
+                        <joint name="left1" type="hinge" axis="0 0 1"/>
+                        <geom class="visual" pos="0.039 -0.0133 -0.012" mesh="gripper_left1"/>
+                        <geom name="pad_l" class="pad" pos="0.01423 0.0386 -0.0082"/>
+                      </body>
                     </body>
-                    <body name="finger_r" pos="-0.005 0 0.076" childclass="finger" gravcomp="1">
-                      <joint name="finger_r" axis="-1 0 0"/>
-                      <geom name="finger_r"/>
+                    <body name="left2" pos="-0.005 0.027 0" childclass="grip" gravcomp="1">
+                      <joint name="left2" type="hinge" axis="0 0 1"/>
+                      <geom class="visual" pos="0.005 -0.0195 -0.012" mesh="gripper_left2" material="dark"/>
+                      <geom type="box" size="0.018 0.004 0.01" pos="-0.0135 0.008 -0.0082" euler="0 0 -30.6" group="4" mass="0.005"/>
+                    </body>
+                    <body name="right3" pos="0.012 0.005 0" childclass="grip" gravcomp="1">
+                      <joint name="right3" type="hinge" axis="0 0 1"/>
+                      <geom class="visual" pos="-0.012 0.0025 -0.012" mesh="gripper_right3" material="dark"/>
+                      <geom type="box" size="0.018 0.004 0.0025" pos="0.0135 0.008 -0.001" euler="0 0 30.6" group="4" mass="0.005"/>
+                      <body name="right1" pos="0.027 0.016 0" gravcomp="1">
+                        <joint name="right1" type="hinge" axis="0 0 1"/>
+                        <geom class="visual" pos="-0.039 -0.0133 -0.012" mesh="gripper_right1"/>
+                        <geom name="pad_r" class="pad" pos="-0.01544 0.039 -0.0082"/>
+                      </body>
+                    </body>
+                    <body name="right2" pos="0.005 0.027 0" childclass="grip" gravcomp="1">
+                      <joint name="right2" type="hinge" axis="0 0 1"/>
+                      <geom class="visual" pos="-0.005 -0.0195 -0.012" mesh="gripper_right2" material="dark"/>
+                      <geom type="box" size="0.018 0.004 0.01" pos="0.0135 0.008 -0.0082" euler="0 0 30.6" group="4" mass="0.005"/>
                     </body>
                   </body>
                 </body>
@@ -94,11 +133,18 @@
   </worldbody>
   <contact>
     <exclude body1="base" body2="link1"/>
-    <exclude body1="finger_l" body2="finger_r"/>
+    <exclude body1="gripper" body2="left1"/>
+    <exclude body1="gripper" body2="right1"/>
+    <exclude body1="left1" body2="right1"/>
   </contact>
   <equality>
-    <!-- the two fingers move together, as one motor drives both -->
-    <joint joint1="finger_l" joint2="finger_r" solref="0.005 1"/>
+    <!-- one motor turns the whole linkage; the outer links turn back by the
+         same angle, so the fingers stay parallel -->
+    <joint joint1="left2" joint2="gripper" polycoef="0 1 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="left1" joint2="gripper" polycoef="0 -1 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="right3" joint2="gripper" polycoef="0 -1 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="right2" joint2="gripper" polycoef="0 -1 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
+    <joint joint1="right1" joint2="gripper" polycoef="0 1 0 0 0" solref="0.004 1" solimp="0.99 0.999 0.001"/>
   </equality>
   <actuator>
     <position class="arm" name="joint1" joint="joint1"/>
@@ -107,7 +153,6 @@
     <position class="arm" name="joint4" joint="joint4"/>
     <position class="arm" name="joint5" joint="joint5"/>
     <position class="arm" name="joint6" joint="joint6"/>
-    <position class="finger" name="finger_l" joint="finger_l"/>
-    <position class="finger" name="finger_r" joint="finger_r"/>
+    <position class="grip" name="gripper" joint="gripper"/>
   </actuator>
 </mujocoinclude>

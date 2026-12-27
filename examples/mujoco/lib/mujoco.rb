@@ -121,6 +121,13 @@ module MuJoCo
         Memory.ints(field_addr(name) + 4 * i, n)
       end
     end
+
+    def write(name, i, value)
+      _, kind = self.class::TABLE.fetch(name)
+      raise ArgumentError, "#{name} is not an mjtNum array" unless kind == :num_ptr
+
+      Memory.put_double(field_addr(name) + 8 * i, value)
+    end
   end
 
   class Model
@@ -209,13 +216,6 @@ module MuJoCo
     end
 
     def time = scalar(:time)
-
-    def write(name, i, value)
-      _, kind = TABLE.fetch(name)
-      raise ArgumentError, "#{name} is not an mjtNum array" unless kind == :num_ptr
-
-      Memory.put_double(field_addr(name) + 8 * i, value)
-    end
 
     def close
       return unless @addr
