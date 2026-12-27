@@ -33,15 +33,16 @@ Figures of the processes, what is in them and how they talk (in Japanese):
 | `twin.rb` | the simulated arm |
 | `lib/twin_drive.rb`, `lib/scene.rb` | the simulated arm's servos; the MuJoCo model with any things on the desk, and the gaps in it |
 | `motion.rb`, `lib/motion.rb`, `lib/hand.rb`, `lib/ahead.rb` | [the hand steered in real time](#steering-the-hand): the program, who steers and how fast, the joints for a small step of the hand, the look half a second ahead |
+| `lib/goals.rb`, `lib/planner.rb`, `lib/solver.rb`, `lib/pace.rb`, `lib/runner.rb` | [the hand from A to B](#from-a-to-b): what a goal is, from goals to a motion that was tried, the ways (asked of MoveIt by `ros.rb`), how fast along them, the motion given to the arm |
 | `rehearsal.rb`, `lib/rehearsal.rb` | [a planned motion tried in MuJoCo](#trying-a-motion-first) before an arm makes it |
-| `ros.rb`, `ros2/` | [the arm shown to ROS 2](#ros-2-and-rviz): the bridge; the container with RViz |
+| `ros.rb`, `ros2/`, `msgs/` | [ROS 2](#ros-2-moveit-and-rviz): the bridge and the solver; the container with MoveIt and RViz; the types the gem does not have |
 | `sim.sh` | the simulated arm with everything around it: start, status, stop |
 | `real.rb`, `lib/mycobot.rb` | the real arm; its serial frames |
 | `bridge.rb` | the arm's serial port over TCP (one file, Ruby 3.0, no gem), for the arm's computer |
 | `fake_arm.rb` | a stand-in for the real arm, over TCP or as a serial port |
-| `arm.sh`, `state.rb` | everything for the real arm on its own computer: start, state, carry, halt, stop |
-| `carry.rb`, `lib/posture.rb` | carries a block with the real arm, watched at every step; angles for a place |
-| `script.rb` | carries a small box from one mark to another, with either arm |
+| `arm.sh`, `state.rb` | everything for the real arm on its own computer: start, state, halt, stop |
+| `carry.rb`, `draw.rb`, `lib/pilot.rb` | [a box carried, a figure drawn in the air](#from-a-to-b), both by goals; what the two share |
+| `script.rb` | carries a small box from one mark to another by angles, with either arm |
 | `view.rb`, `view.py` | shows either arm in MuJoCo's viewer, or writes a PNG |
 | `model/` | the desk, the box and the arm (MJCF) |
 | `MODEL_PIN`, `fetch.rb` | the maker's meshes: the commits and the sums, the download into `vendor/` (gitignored) |
@@ -53,7 +54,7 @@ Figures of the processes, what is in them and how they talk (in Japanese):
 `./sim.sh start` brings up a router (in docker), `twin.rb`, `motion.rb`,
 `rehearsal.rb` and MuJoCo's window, `./sim.sh stop` ends what it started. A router already on
 port 7447 is used and left alone; `start --no-view` goes without the window,
-`start --rviz` adds [ROS 2 and RViz](#ros-2-and-rviz).
+`start --plan` adds [MoveIt](#ros-2-moveit-and-rviz), which plans need, `start --rviz` RViz too.
 It fetches what is missing the first time, a Python with `mujoco` in
 `vendor/venv` included. One by one it is this:
 
@@ -124,8 +125,9 @@ ones: joint 1 +-167.9, joint 2 +-119.9, joint 3 +-149.9, joint 4 +-144.9,
 joint 5 -155 to 160, joint 6 +-179.9 degrees.
 
 The twin has one more object, `<node>/arm/world`: `reset` (the arm upright,
-the box on its mark) and `objects` (the [list of things](#things): the box; also
-on the topic `asterism/<node>/arm/world`).
+the box on its mark), `reset(things)` (the arm upright, these
+[things](#things) on the desk instead; `[]`: none) and `objects` (the list of
+things; also on the topic `asterism/<node>/arm/world`).
 
 ## Steering the hand
 
@@ -140,6 +142,7 @@ second.
 | `state` | `{"status", "why", "by", "velocity", "tool", "held"}`, also 10 times a second on the topic `asterism/<arm>_motion/arm/motion` | a Hash |
 | `scene` | the [things](#things) it knows of | a list |
 | `set_scene(things)` | tells it what is on the desk, for an arm without `arm/world` | `true` |
+| `plan`, `run`, `go` | [the hand from A to B](#from-a-to-b) | |
 | `info` | `{"arm", "max_speed", "ready", "features"}`; `ready` is a posture from which every direction is free, for `move` | a Hash |
 
 ```ruby
@@ -208,6 +211,103 @@ A list, the same for `arm/world`, `set_scene` and `rehearsal.rb`; metres:
 widths along x, y, z; `pos` the middle. Not needed: `quat` (w, x, y, z),
 `moves` (`false`: fixed where it is), `mass` (kg; else that of water).
 
+## From A to B
+
+`motion.rb` also takes places: it plans the motion there round the things and
+the arm itself, tries it in MuJoCo, and only then moves. It needs `ros.rb` with
+MoveIt and `rehearsal.rb`; `./sim.sh start --plan` brings all up.
+
+```ruby
+motion = net["twin_motion/arm/motion"]
+id = motion.plan([{ pos: [0.2, 0, 0.1] }, { pos: [0, 0.2, 0.1] }])   # returns at once, nothing moves
+sleep 0.05 while motion.state["plan"]["status"] == "planning"        # a second or so
+motion.state["plan"]   # => {"id" => 1, "status" => "ready", "seconds" => 2.8, ...} or "failed", "goal", "why"
+motion.run(id)         # or motion.go(goals): both in one
+```
+
+| Call | What it does | Returns |
+|---|---|---|
+| `plan(goals, speed: 30)` | finds a motion from where the arm is over all goals and tries it. `speed`: 1 to 100, as `move`'s. The newest plan takes the place of the one before; refused while another caller's is being made | the plan's number, at once |
+| `run(id)` | makes the motion of a plan that is `ready` | the number, at once |
+| `go(goals, speed: 30)` | `plan`, then `run` as soon as it is ready | the number, at once |
+
+A goal is one of these; `goals` is a list of them, or one:
+
+| Goal | |
+|---|---|
+| `pos: [x, y, z]` | the point between the fingertips there (metres, from the arm's base) |
+| with `fingers: [0, 0, -1]` | the way the fingers point |
+| and `open: [0, 1, 0]` | the line along which they open |
+| with `straight: true` | on a straight line |
+| `angles: [...]` | this posture, six degrees |
+| `grip: 25` | the gripper, 0 to 100 |
+| `wait: 1.0` | seconds |
+
+- **`touch: [["fingers", "cup"]]` with a goal: the pairs that may touch on the
+  way to it**, names as [below](#trying-a-motion-first). Everything not named
+  keeps apart, a thing and the desk too once it was lifted. Fingers that close
+  press a thing a little onto the desk: name `["cup", "desk"]` with that grip.
+- **Without `fingers` the hand may come turned any way.** The arm is short: with
+  the turn it has, much of what it reaches would be refused. A `straight` way
+  keeps the turn, as `jog` does, since a line on which the hand turns by chance
+  is of no use.
+- The arm does not stop at a goal, it slows down as much as the way bends
+  there. It stands still for `grip` and `wait`.
+- These calls return at once and `state["plan"]` tells the rest, like the
+  body's `job`: a plan takes longer than a call should wait, and `jog`, `state`
+  and `stop` go on meanwhile.
+
+`state["plan"]` is `{"id", "by", "status", "why", "goal", "seconds", "at",
+"nearest", "took", "off", "moved"}` or nil. `status`:
+
+| | |
+|---|---|
+| `planning` | |
+| `ready` | `run` may be called; `seconds` is how long it takes, `nearest` the smallest gap |
+| `failed` | nothing has moved; `goal` (from 0) and `why`: `the hand does not reach that far`, `there fingers and wall come too near each other`, `MoveIt does not answer` |
+| `refused` | `go` only: when it was ready the arm or a thing was not where it had been |
+| `running` | `at`: seconds since the start |
+| `stopped` | `why`: somebody steers, `stop` was called, a joint was more than 5 degrees away from the plan |
+| `arriving` | at the end, until the things were seen again (0.4 s) |
+| `done` | `off`: how far the hand (`tool`, metres) and the worst joint are from the plan; `moved`: where each thing is, where it was to be, how far that is apart. **A thing that slipped away is still `done`: look at `moved`** |
+
+- `run` is refused when a joint has turned by more than 1.5 degrees since the
+  plan was made, the gripper by 5 of 100 or a thing moved by 3 mm, and while
+  somebody steers. The body's `move` does not look at things; `go` does.
+- **A `jog` ends a run and takes over** without a halt between. To stop call the
+  body's `stop`, as ever.
+- An arm without `arm/world` has to be told of the things (`set_scene`). After a
+  run they are taken to be where the plan has them.
+- **The real arm refuses `run`** (it has no `follow`).
+
+How a plan is made:
+
+1. The goals are cut after each `grip` and `wait`. For each part
+   `<arm>_ros/arm/solver` gives up to four ways. It looks for postures with the
+   hand at a goal, takes those near the present one that touch nothing, asks
+   MoveIt for ways to them, and leads four at once from goal to goal.
+   MoveIt sees the same shapes as MuJoCo, and keeps 8 mm from things.
+2. Each way is tried by the rehearsal, once, as planned. Of those that pass the one
+   is taken that costs least: **its seconds, and 0.1 s more for each millimetre
+   that its smallest gap is under 20 mm** (pairs in `touch` do not count).
+3. The next part starts from where the rehearsal ended: the arm, the gripper on
+   what it holds, the things.
+4. At last the whole motion is tried, as planned and with the joints off to
+   eight sides. When something fails the next best way is taken, for 30 s at most.
+
+`carry.rb` takes the box over with nine such goals, and `draw.rb` draws a star, a
+circle or a square in the air:
+
+```
+./sim.sh start --rviz
+ruby carry.rb            # and back: ruby carry.rb 0 0.2 0.2 0
+ruby draw.rb star
+```
+
+Something in the way: `net["twin/arm/world"].reset([{ "name" => "wall", "size" =>
+[0.03, 0.1, 0.25], "pos" => [0.17, 0.13, 0.125], "moves" => false }])`. Both
+windows show the way of the hand in yellow before it moves.
+
 ## Trying a motion first
 
 `rehearsal.rb` makes a planned motion in MuJoCo, with forces and the servos of
@@ -226,7 +326,7 @@ rehearsal.try({ "angles" => state["angles"], "gripper" => state["gripper"] },
 | Given | |
 |---|---|
 | `start` | `angles`, `gripper` (0 to 100). When the gripper holds something also `grip`, what it was told: it presses on |
-| `motion` | a list in order of time: `t` (s, at most 60) with `angles` and/or `grip`. Between two entries the joints turn evenly |
+| `motion` | a list in order of time: `t` (s, at most 60) with `angles`, `grip` and/or `touch` (from there on in place of the `touch:` below). Between two entries the joints turn evenly |
 | `things:` | what is on the desk; none when not given |
 | `touch:` | the pairs that may touch, of the names of things and `desk`, `base`, `link1` to `link5`, `gripper`, `fingers` |
 | `off:` | degrees that each joint is off in the further runs (0.5); 0: only as planned |
@@ -241,8 +341,9 @@ rehearsal.try({ "angles" => state["angles"], "gripper" => state["gripper"] },
   pushed along the desk is pressed into it a little: name that pair too.
 - When it is `ok`: `nearest` (the smallest gap, between what and when; not of
   pairs named in `touch`), `arrived` (how far from the last `angles` it ends:
-  degrees, metres), `moved` (each thing's place and how far that is from the
-  first). **It does not judge where a thing ends up**: one that slipped out of the
+  degrees, metres), `end` (`angles`, `gripper`, `grip`, `things`, and `held`, the
+  names of what is between the fingers: another try can start from there), `moved`
+  (each thing's place and how far that is from the first). **It does not judge where a thing ends up**: one that slipped out of the
   fingers onto a desk it may touch is `ok`. Look at `moved`.
 - A real arm does not come exactly where it is told. So eight further runs have
   every joint off by `off:` to one side or the other; there nothing may touch, but
@@ -254,52 +355,65 @@ rehearsal.try({ "angles" => state["angles"], "gripper" => state["gripper"] },
 - A motion that passed can still fail on a real arm: the shapes are rough, and
   the friction and the gripper's force are guesses.
 
-## ROS 2 and RViz
+## ROS 2, MoveIt and RViz
 
 ```
-./sim.sh start --rviz     # with docker and a display; ./sim.sh stop ends it all
+./sim.sh start --plan     # with docker: ROS 2 with MoveIt; ./sim.sh stop ends it all
+./sim.sh start --rviz     # and RViz, with a display
 ```
 
 ROS 2 runs over the same Zenoh router (`rmw_zenoh`), so there are two worlds
 side by side on it, and one small program between them:
 
 ```
-        Asterism: moves the arm                 ROS 2: looks at it
+        Asterism: moves the arm                 ROS 2: looks and computes
  motion.rb, script.rb, a board's app     robot_state_publisher --> tf --> RViz
-        |  calls                                 ^ /joint_states     ^ /arm_markers
-        v                                        |                   |
+        |  calls            |                    ^ /joint_states     ^ /arm_markers
+        v                   |                    |                   |
  <arm>/arm/body --- arm/state, arm/world ---> ros.rb (the ROS 2 node arm_bridge)
+                            |
+                            +--- arm/solver ---> ros.rb (arm_solver) ---> MoveIt's services
 ```
 
 | | Asterism | ROS 2 |
 |---|---|---|
-| does | moves, stops, holds the state | shows (and later plans) |
+| does | moves, stops, holds the state | shows, finds ways |
 | keys | `asterism/<node>/<app>/...` | `0/<topic>/<type>/<hash>` |
 | values | MessagePack; degrees, grip 0 to 100 | CDR; radians, the URDF's joint names |
 
 - **`ros.rb` is the only place that knows both**, and units and names are
-  turned there once. It is an example of how little that takes: one connection,
-  a ROS 2 node on its session, two publishers.
-- **One way: nothing in ROS 2 moves the arm.** Without `ros.rb` or the
-  container the arm is steered and stopped just the same.
+  turned there once.
+- **Nothing in ROS 2 moves the arm**: MoveIt answers with ways, and `move_group`
+  runs without what could execute one. Without `ros.rb` or the
+  container the arm is steered and stopped just the same, and a plan fails with the
+  reason.
 - `/joint_states` comes as often as the arm tells its state (the twin 50 times
   a second, the real arm 10), at rest too, stamped with the arm's time.
-  `/arm_markers` has the desk, the hand, its trail and the things of
-  `arm/world`; an arm without that topic is shown without things.
+  `/arm_markers` has the desk, the hand, its trail (blue), the way that is planned
+  (yellow) and the things of `arm/world`; an arm without that topic is shown
+  without things.
+- `<arm>_ros/arm/solver` has one method: `solve(start, goals, things:, speed:)`,
+  goals with `pos` or `angles`. It says degrees and names of parts, nothing of
+  ROS 2, and moves nothing. Another program can take its place.
+- The solver is a process of its own under `ros.rb`, so that the arm in RViz does
+  not stand still while it works. The types it needs are in `msgs/`
+  (`msgs/NOTICE`), as the gem does not have them.
 - The arm, the router and ROS 2 may come later, go away and come back. While
   the arm is away nothing is sent, and the markers go after a second.
-- It works for any arm of this directory: `ros.rb --arm desk`. The gripper has
-  to be mounted `parallel`.
-- The container (`ros2/`: Jazzy, `robot_state_publisher`, RViz, no MoveIt) joins
-  the network of the router's container, so no port is opened for it. The image
-  `asterism-arm-ros2:local` is built once; remove it after a change of the
-  `Dockerfile`. On WSL the window is drawn by the GPU.
+- It shows any arm of this directory: `ros.rb --arm desk`. The gripper has
+  to be mounted `parallel`, for plans too.
+- The container (`ros2/`: Jazzy, `robot_state_publisher`, `move_group` with OMPL and
+  KDL, RViz) joins the network of the router's container, so no port is opened
+  for it. The image `asterism-arm-ros2:moveit` (2.5 GB) is built once; remove it
+  after a change of the `Dockerfile`. On WSL the window is drawn by the GPU.
 - The arm in RViz is the maker's URDF,
   `mycobot_280_jn_adaptive_gripper_parallel.urdf` of
   [mycobot_ros](https://github.com/elephantrobotics/mycobot_ros) at commit
   e275d8b, with its meshes, downloaded by `fetch.rb` ([License](#license)).
-  `tool`, the point between the fingertips, is added by the launch file. In
-  seven postures it was within 0.002 mm of MuJoCo's.
+  The launch file adds `tool`, the point between the fingertips, and puts the shapes
+  of `model/arm.xml`, 3 mm larger, in place of the meshes that MoveIt would look at.
+  `ros2/arm.srdf` leaves out the pairs of the [table above](#steering-the-hand). In
+  seven postures `tool` was within 0.002 mm of MuJoCo's.
 
 ## The twin's model
 
@@ -353,8 +467,6 @@ ruby examples/arm/real.rb --router tcp/127.0.0.1:7447 --bridge 127.0.0.1:9000
 ```
 ./arm.sh start      # reads only
 ./arm.sh state
-./arm.sh over       # THE ARM MOVES: over the place, the gripper open
-./arm.sh carry      # THE ARM MOVES: takes the block there and carries it over
 ./arm.sh stop
 ```
 
@@ -470,6 +582,9 @@ Robotics:
 - the gripper's placements and joint range in the same files, from the
   package mycobot_description of mycobot_ros, under the BSD 2-Clause License
   ([text](LICENSE-mycobot_description)).
+
+The types in `msgs/` are those of the packages named in `msgs/NOTICE`, each under
+its own license, given there.
 
 The meshes and the URDFs are not in this repository: `fetch.rb` downloads them
 with their `LICENSE` files. mycobot_ros names its license in three ways: the
