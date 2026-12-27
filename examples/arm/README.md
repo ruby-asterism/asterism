@@ -31,6 +31,8 @@ its postures are for the simulated arm. Read
 | `real.rb`, `lib/mycobot.rb` | the real arm; its serial frames |
 | `bridge.rb` | the arm's serial port over TCP (one file, Ruby 3.0, no gem), for the arm's computer |
 | `fake_arm.rb` | a stand-in for the real arm, over TCP or as a serial port |
+| `arm.sh`, `state.rb` | everything for the real arm on its own computer: start, state, carry, halt, stop |
+| `carry.rb`, `lib/posture.rb` | carries a block with the real arm, watched at every step; angles for a place |
 | `script.rb` | carries a small box from one mark to another, with either arm |
 | `view.rb`, `view.py` | shows either arm in MuJoCo's viewer, or writes a PNG |
 | `model/` | the desk, the box and the arm (MJCF) |
@@ -138,6 +140,16 @@ stop when `real.rb` crashes or freezes. Both on the arm's computer:
 ```
 ruby examples/arm/bridge.rb --listen 127.0.0.1 --serial /dev/ttyUSB0
 ruby examples/arm/real.rb --router tcp/127.0.0.1:7447 --bridge 127.0.0.1:9000
+```
+
+`arm.sh` does this, with a router in docker that only this computer reaches:
+
+```
+./arm.sh start      # reads only
+./arm.sh state
+./arm.sh over       # THE ARM MOVES: over the place, the gripper open
+./arm.sh carry      # THE ARM MOVES: takes the block there and carries it over
+./arm.sh stop
 ```
 
 When that computer cannot run CRuby 3.4 and zenoh-c, copy `bridge.rb` there
