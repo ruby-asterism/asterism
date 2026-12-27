@@ -9,7 +9,8 @@ require_relative "arm_body"
 
 module Arm
   class Node
-    attr_reader :net
+    # told: when the state was sent last (monotonic seconds).
+    attr_reader :net, :told
 
     def initialize(router, node, body, state_hz: 10.0)
       @period = 1.0 / state_hz
@@ -34,6 +35,7 @@ module Arm
       @body.tick(now)
       if ok && now >= @next_state
         @topic.put(@body.state) unless away
+        @told = now
         @next_state = [@next_state + @period, now].max
       end
       ok
