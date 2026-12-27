@@ -194,8 +194,13 @@ One arm on USB, at 1000000 baud, joint by joint:
   questions were lost, after 40 ms none. This goes for a move and a stop too.
   So `lib/mycobot.rb` sends a command only after the question before it is
   answered, waits 60 ms after each command, and tells a stop three times.
-- It comes to rest 1 to 2 degrees from the target (joint 4, speeds 10 and 30).
-  So a move is done when the arm is at rest within 3 degrees (`--tolerance`).
+- It comes to rest up to 2 degrees from the target. So a move is done when the
+  arm is at rest within 3 degrees (`--tolerance`).
+- Joints 4 and 5 rest off their targets by about 1 degree, each time to the
+  same side. So do not send the angles just read as the next target: ten moves
+  made that way took joint 4 down by 10 degrees. Send the posture you want.
+- A stop in the middle of a turn at speed 10 ended it 3 degrees further on
+  (once, joint 1).
 
 ### Without an arm
 
