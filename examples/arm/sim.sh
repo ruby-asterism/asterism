@@ -17,7 +17,8 @@ mkdir -p "$RUN"
 
 # A pid file counts only while its process is the program it was written for.
 alive() { [ -f "$RUN/$1.pid" ] && tr '\0' ' ' 2> /dev/null < "/proc/$(cat "$RUN/$1.pid")/cmdline" | grep -q "$1\.rb"; }
-port_used() { (exec 3<> /dev/tcp/127.0.0.1/7447) 2> /dev/null; }
+# Under WSL a port docker has just let go of answers nothing for minutes: that is free too.
+port_used() { timeout 1 bash -c 'exec 3<> /dev/tcp/127.0.0.1/7447' 2> /dev/null; }
 # 0: a Zenoh router answers and the names are free; else says why not
 check_router() {
   "$RUBY" -I ../../lib -I "${ASTERISM_ZENOH_DIR:-../../../asterism-zenoh}/lib" -r asterism -e '
@@ -47,7 +48,7 @@ end() {
   alive "$1" || { rm -f "$RUN/$1.pid"; return; }
   kill -INT "$(cat "$RUN/$1.pid")"
   for _ in $(seq 30); do alive "$1" || break; sleep 0.1; done
-  alive "$1" && kill -KILL "$(cat "$RUN/$1.pid")"
+  alive "$1" && { pkill -KILL -P "$(cat "$RUN/$1.pid")"; kill -KILL "$(cat "$RUN/$1.pid")"; } # with view.py
   rm -f "$RUN/$1.pid"; echo "$1.rb ended"
 }
 stop() {

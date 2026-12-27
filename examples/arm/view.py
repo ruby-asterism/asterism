@@ -80,19 +80,20 @@ def main():
     def read():
         for line in sys.stdin:
             newest[:] = [line]
-        newest[:] = [None]
+        # view.rb has ended. At once and from here: closing the viewer in the
+        # usual way sometimes waits for its own threads for ever.
+        os._exit(0)
 
     threading.Thread(target=read, daemon=True).start()
     with viewer.launch_passive(model, data) as v:
         while v.is_running():
             line = newest.pop() if newest else ""
-            if line is None:
-                break
             if line:
                 with v.lock():
                     pose(model, data, json.loads(line))
                 v.sync()
             time.sleep(0.02)
+        os._exit(0)  # the window was closed
 
 
 main()

@@ -46,6 +46,7 @@ net.subscribe("#{opt[:arm]}/arm/state") do |s|
   sent = true
 end
 start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+trap("INT") { raise Interrupt } # a shell's "&" (sim.sh) has it ignored
 begin
   while net.poll
     break if Process.waitpid(view.pid, Process::WNOHANG)
