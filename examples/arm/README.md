@@ -31,6 +31,8 @@ Figures of the processes, what is in them and how they talk (in Japanese):
 | `lib/kinematics.rb` | forward kinematics in plain Ruby (the height check) |
 | `lib/arm_node.rb` | puts a body on the network; stops the arm when the router goes away |
 | `twin.rb` | the simulated arm |
+| `motion.rb`, `lib/motion.rb`, `lib/hand.rb` | [the hand steered in real time](#steering-the-hand): the program, who steers and how fast, the joints for a small step of the hand |
+| `sim.sh` | the simulated arm with everything around it: start, status, stop |
 | `real.rb`, `lib/mycobot.rb` | the real arm; its serial frames |
 | `bridge.rb` | the arm's serial port over TCP (one file, Ruby 3.0, no gem), for the arm's computer |
 | `fake_arm.rb` | a stand-in for the real arm, over TCP or as a serial port |
@@ -45,6 +47,12 @@ Figures of the processes, what is in them and how they talk (in Japanese):
 
 ## The twin
 
+`./sim.sh start` brings up a router (in docker), `twin.rb`, `motion.rb` and
+MuJoCo's window, `./sim.sh stop` ends what it started. A router already on
+port 7447 is used and left alone; `start --no-view` goes without the window.
+It fetches what is missing the first time, a Python with `mujoco` in
+`vendor/venv` included. One by one it is this:
+
 From the root of this repository, with a zenohd router and asterism-zenoh
 built next to it (as for [examples/mujoco](../mujoco/README.md)):
 
@@ -53,6 +61,7 @@ ruby examples/mujoco/fetch.rb                                         # MuJoCo, 
 ruby examples/arm/fetch.rb                                            # the arm's and the gripper's meshes, once
 ruby examples/arm/twin.rb --router tcp/127.0.0.1:7447                 # Ctrl-C ends it
 ruby examples/arm/script.rb --router tcp/127.0.0.1:7447 --arm twin
+ruby examples/arm/motion.rb --router tcp/127.0.0.1:7447 --arm twin    # to steer the hand
 ruby examples/arm/view.rb --router tcp/127.0.0.1:7447 --arm twin --png arm.png
 ```
 
@@ -65,13 +74,14 @@ package, best in a virtual environment: `--python venv/bin/python`.
 |---|---|---|
 | `move(angles, speed: 30)` | the six joints to `angles` (degrees) | the job's number, at once |
 | `grip(value, speed: 50)` | the gripper: 0 closed to 100 open | the job's number, at once |
+| `follow(angles, job: nil)` | goes towards `angles`, a target that is given anew again and again. The first call begins and returns a number, the next ones give it as `job:`. Only with `"follow"` in `info["features"]` (the twin) | the number, at once |
 | `stop` | stops where it is | `true` |
 | `free(on)` | `true` releases the servos (**the arm falls**), `false` holds again. The twin refuses | `true` |
-| `state` | `{"angles", "gripper", "job", "power", "error"}` | a Hash |
+| `state` | `{"angles", "gripper", "job", "follow", "power", "error"}` | a Hash |
 | `info` | `{"kind" ("twin" / "real"), "joints" [{"name", "min", "max"}], "max_speed", "features", "tool_length"}` | a Hash |
 
-- `state` is also sent 10 times a second on the topic
-  `asterism/<node>/arm/state`.
+- `state` is also sent on the topic `asterism/<node>/arm/state`, 10 times a
+  second by the real arm and 50 times by the twin.
 - `job` is the newest one: `{"id", "kind", "target", "speed", "status",
   "done", "why"}`. `status` is `running`, `done`, `stopped` (by `stop`,
   `free` or a lost connection), `canceled`, `failed` (not there in time, the
@@ -79,6 +89,19 @@ package, best in a virtual environment: `--python venv/bin/python`.
   the first. `done` is true once it no longer runs, however it ended.
 - **A new job cancels the one that runs**: the motion stops and the new one
   starts from there. So wait for a job before the next (`script.rb` does).
+- `follow` is not a `job`: `state["follow"]` tells of the newest one (`{"id",
+  "status", "done", "why"}`, nil before the first).
+  - It ends 0.3 s after the last target, by `stop`, by `move`, or when the
+    network or the arm goes away; `why` says which. After that its number is
+    refused (`Arm::NotFollowing`), so a target still on its way cannot start
+    the arm again after a `stop`.
+  - It ends a `move`. The gripper is apart: a running `grip` goes on, and
+    `grip` may be called while the arm follows. `stop` stops both.
+  - Each target passes the checks of `move`, and no joint turns faster than
+    the body's speed limit. A refused target changes nothing: the arm goes to
+    the last good one, and the 0.3 s run on.
+  - The real arm refuses it (`Arm::NotSupported`): how fast its serial line
+    takes targets has not been measured.
 - `grip` is done at the value, or when the fingers rest before it because
   they hold something. They keep pressing until the next `grip`.
 - Refused with an error that says why (`remote_class`), and nothing moves:
@@ -98,6 +121,44 @@ joint 5 -155 to 160, joint 6 +-179.9 degrees.
 The twin has one more object, `<node>/arm/world`: `reset` (the arm upright,
 the box on its mark) and `objects` (where the box is; also on the topic
 `asterism/<node>/arm/world`).
+
+## Steering the hand
+
+`motion.rb` moves the point between the fingertips the way somebody pushes a
+stick. It is a node of its own, `<arm>_motion/arm/motion` (`twin_motion` for
+`twin`), and asks the arm's body to `follow` the targets it makes 50 times a
+second.
+
+| Call | What it does | Returns |
+|---|---|---|
+| `jog(velocity)` | moves the hand at `[forward, left, up]` in m/s, seen from the arm's base (at most 0.15 m/s), the hand kept turned as it is | the state, at once |
+| `state` | `{"status", "why", "by", "velocity", "tool"}`, also 10 times a second on the topic `asterism/<arm>_motion/arm/motion` | a Hash |
+| `info` | `{"arm", "max_speed", "ready", "features"}`; `ready` is a posture from which every direction is free, for `move` | a Hash |
+
+```ruby
+motion = net["twin_motion/arm/motion"].async
+loop { motion.jog([0.05, 0, 0]); net.poll; sleep 0.03 }   # forward, until this ends
+```
+
+- **Call `jog` again and again, about 30 times a second.** The hand stops
+  0.3 s after the last call. `jog([0, 0, 0])` stops it without that wait.
+- **To stop the arm, call the body's `stop`**, not this program. A stick that
+  is still held does not start the arm again: it has to come back to zero
+  first (or be silent for 0.3 s).
+- One at a time: `by` is who steers, others get `Arm::Busy` until that one has
+  been silent for 0.3 s.
+- `status` is `moving`, `idle`, `blocked` (that way goes no further; another
+  may) or `stopped` (by the body; `why` says). The hand slows down before the
+  end of a joint's range, over the desk (6 mm) and where the arm is nearly
+  stretched out, and is never bent off the way asked for. Slowed but not
+  stopped, `why` already says by what.
+- Upright (all joints at 0) the arm is stretched out: only forward and back
+  begin there. Go to `info["ready"]` first.
+- The hand's turn is kept, so the reach is less than the arm's: with the
+  fingers down and 100 mm over the desk, from about 60 to 250 mm in front.
+- **Not checked: the arm against itself and things on the desk.** Pulled all
+  the way back, the simulated arm leans on its own base.
+- `--mount` as given to `twin.rb`.
 
 ## The twin's model
 
@@ -131,7 +192,8 @@ made for this example:
   gripper's masses and its force are guesses (the maker's file has
   placeholders).
 - The links carry no weight for the servos (`gravcomp`), which hold the
-  target closely. A real arm sags a little.
+  target closely. A real arm sags a little. While it follows a target they are
+  also told where it is going, which a real arm's servos are not.
 - Speed 100 is 160 degrees per second, a provisional value.
 
 ## The real arm
