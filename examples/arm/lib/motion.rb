@@ -109,6 +109,7 @@ module Arm
       raise NotReady, "the arm has not told where it is" unless @seen && @gripper
 
       @number += 1
+      @look_at = nil # the things of the motion before: nobody asks for them any more
       start = { "angles" => @seen, "gripper" => @gripper, "grip" => pressed, "held" => @ahead.held }
       @plan = Plan.new(id: @number, by: from, go: go, status: "planning", start: start, things: @ahead.things,
                        job: @planner.plan(start, goals, @ahead.things, speed: speed))

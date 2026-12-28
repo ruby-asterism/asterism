@@ -221,6 +221,20 @@ class TestMotion < Minitest::Test
     assert_empty @m.line
   end
 
+  # The next motion is asked for before the things of the last one were looked at.
+  def test_the_next_plan_soon_after_the_last
+    @m.seen([0.0] * 6, 100.0)
+    @m.saw([])
+    @m.go({ "wait" => 1 }, from: "app")
+    ending = Arm.monotonic + 3
+    live(0.02) until plan["status"] == "arriving" || Arm.monotonic > ending
+    assert_equal "arriving", plan["status"]
+    @m.plan({ "wait" => 1 }, from: "app")
+    sleep Arm::Motion::SEEN_LATER + 0.05
+    @m.saw([])
+    assert_equal [2, "planning"], plan.values_at("id", "status")
+  end
+
   def test_run_looks_for_what_changed
     { [[0.0, 2.0, 0.0, 0.0, 0.0, 0.0], 100.0, nil] => /joint2 has turned 2.0/, [[0.0] * 6, 50.0, nil] => /gripper has moved/,
       [[0.0] * 6, 100.0, [0.2, 0.01, 0.0]] => /cup has moved/ }.each do |(angles, gripper, cup), why|
