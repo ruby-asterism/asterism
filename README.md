@@ -17,7 +17,7 @@ repository holds the pure Ruby layers, written once for every Ruby:
 | `test/` | `test/msgs` (types, CDR; CRuby only), `test_asterism.rb` (objects and ROS between CRuby sessions), `test_profile.rb` (node profiles), `test_status.rb` (application statuses), `test_meta_apps.rb` (the meta's args / doc, on_app_join / on_app_leave), `test_cli.rb` (the command line), `test_session.rb` (`Connection#session`, `on_join` / `on_leave`), `test_connections.rb` (several connections in one program), `test_api_*.rb` (the CRuby API), `bench_poll.rb` (`rake bench:poll`) |
 | `test/protocol/` | the conformance samples of the wire protocol (`samples.json`), the driver that checks an implementation against them, and the Ruby node it checks (`rake test:protocol`, `rake test:protocol_mruby`; [docs/protocol.md](docs/protocol.md)) |
 | `host_test/` | `rake test:mruby`: the shared layer on mruby (profiles between two mruby processes; `Connection#session`, `on_join` / `on_leave` and the time of a poll against `peer.rb`); with `rake test:cross`, topics with a CRuby node and several connections in one mruby program |
-| `examples/` | CRuby: `node.rb` (objects with a board), `node_polled.rb` (the same with the portable API of the boards), `ros2_talker.rb` (topics, a timer, services with ROS 2), `ros2_rover.rb` (drive a ROS 2 robot: `/cmd_vel`, `/odom`, `/imu`), `zenoh.rb` (plain Zenoh), `mujoco/` (MuJoCo run from CRuby through Fiddle, its robot exposed as Asterism objects; see its README), `arm/` (a myCobot 280 robot arm and its MuJoCo twin as the same Asterism object; see its README) |
+| `examples/` | CRuby: `node.rb` (objects with a board), `node_polled.rb` (the same with the portable API of the boards), `ros2_talker.rb` (topics, a timer, services with ROS 2), `ros2_rover.rb` (drive a ROS 2 robot: `/cmd_vel`, `/odom`, `/imu`), `zenoh.rb` (plain Zenoh), `stackchan.rb` (an M5Stack StackChan with Family mruby: face, balloon, LEDs, a hand on its head), `mujoco/` (MuJoCo run from CRuby through Fiddle, its robot exposed as Asterism objects; see its README), `arm/` (a myCobot 280 robot arm and its MuJoCo twin as the same Asterism object; see its README) |
 
 The Zenoh binding underneath is a separate gem with the same Ruby API on
 each Ruby:
@@ -186,6 +186,10 @@ ruby examples/mujoco/drive.rb --router tcp/192.0.2.2:7447 [--keys]
 ruby examples/arm/fetch.rb
 ruby examples/arm/twin.rb --router tcp/192.0.2.2:7447
 ruby examples/arm/script.rb --router tcp/192.0.2.2:7447 --arm twin
+
+# an M5Stack StackChan with Family mruby, the object <node>/stackchan/robot:
+# its face, a balloon, the LEDs, and a word when its head is petted
+ruby examples/stackchan.rb --router tcp/192.0.2.2:7447 [--look]
 
 # plain Zenoh: run two with different --name
 ruby examples/zenoh.rb --router tcp/192.0.2.2:7447 --name pc1
